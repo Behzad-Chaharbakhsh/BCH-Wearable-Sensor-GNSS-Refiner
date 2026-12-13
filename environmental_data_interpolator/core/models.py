@@ -15,9 +15,15 @@ MERGED_LEADING_FIELDS: tuple[str, ...] = (
     "datetime_utc",
     "latitude",
     "longitude",
+    "raw_latitude",
+    "raw_longitude",
+    "raw_gps_accuracy_m",
+    "refinement_shift_m",
 )
 
 MERGED_TRAILING_FIELDS: tuple[str, ...] = (
+    "refinement_status",
+    "scientific_method",
     "regime",
     "location_method",
     "movement_mode",
@@ -35,6 +41,78 @@ MERGED_TRAILING_FIELDS: tuple[str, ...] = (
 )
 
 MERGED_METADATA_FIELDS: tuple[str, ...] = MERGED_LEADING_FIELDS + MERGED_TRAILING_FIELDS
+
+
+def describe_refinement_status(
+    regime: str,
+    location_method: str,
+    movement_mode: str,
+    notes: str = "",
+) -> str:
+    """Return a concise, self-explanatory spatial refinement action tag for CSV/GeoPackage rows."""
+    reg = str(regime or "").strip().lower()
+    meth = str(location_method or "").strip().lower()
+    mode = str(movement_mode or "").strip().lower()
+    nt = str(notes or "").strip().lower()
+
+    if reg == "unresolved_gap" or meth == "unresolved":
+        if "subway" in nt or "underground" in nt:
+            return "Suppressed_Underground_Tunnel"
+        return "Unresolved_Long_Gap"
+    if reg == "dwell_hold" or meth == "dwell_cluster":
+        return "Stay_Hub_Centroid"
+    if meth in {"hmm_local_network", "osrm_network", "hmm_osrm_network"}:
+        if mode == "walking":
+            return "Sidewalk_Network_Locked"
+        if mode == "cycling":
+            return "Cycle_Lane_Network_Locked"
+        if mode == "driving":
+            return "Traffic_Lane_Network_Locked"
+        return "Street_Network_Locked"
+    if meth == "hmm_rail_surface":
+        return "Surface_Rail_Corridor_Locked"
+    if meth in {"hmm_rail_underground", "corridor_metro"}:
+        return "Subway_Tunnel_Corridor"
+    if reg == "exact_match" or meth == "exact_match":
+        if mode == "stationary":
+            return "Stay_Hub_Direct_GNSS"
+        return "Direct_GNSS_Street_Refined"
+    if reg == "boundary_hold" or meth == "boundary_anchor_hold":
+        return "Boundary_Anchor_Clamped"
+    return "Kinematic_Trajectory_Interpolated"
+
+
+def describe_scientific_method(regime: str, location_method: str) -> str:
+    """Return a concise, human-readable scientific reconstruction method label."""
+    reg = str(regime or "").strip().lower()
+    meth = str(location_method or "").strip().lower()
+    if reg == "unresolved_gap" or meth == "unresolved":
+        return "Space-Time Gap Suppression"
+    mapping = {
+        "exact_match": "Inverse-Variance GNSS Co-Match + Street/Hub Snap",
+        "dwell_cluster": "Huber M-Estimator Robust Stay-Hub Centroid",
+        "hmm_local_network": "Viterbi HMM + Dijkstra Street/Sidewalk Map-Matching",
+        "hmm_rail_surface": "Viterbi HMM Surface Rail/Tram Corridor Matching",
+        "hmm_rail_underground": "Viterbi HMM Underground Metro Corridor",
+        "osrm_network": "OSRM Shortest-Path Street Network Routing",
+        "hmm_osrm_network": "OSRM Street Network Map-Matching",
+        "kalman_rts": "Constant-Velocity Kalman Filter + RTS Smoother",
+        "turn_damped_pchip": "Turn-Damped C1 Geodesic Hermite (PCHIP)",
+        "corridor_metro": "Anisotropic Rapid-Transit Geodesic Corridor",
+        "linear_slerp": "Spherical Linear Geodesic Interpolation (SLERP)",
+        "linear_baseline": "Spherical Linear Geodesic Interpolation (SLERP)",
+        "linear": "Spherical Linear Geodesic Interpolation (SLERP)",
+        "nearest_neighbor": "Nearest-Timestamp GNSS Baseline",
+        "boundary_anchor_hold": "Space-Time Boundary Anchor Hold",
+    }
+    if meth in mapping:
+        return mapping[meth]
+    if reg == "dwell_hold":
+        return "Huber M-Estimator Robust Stay-Hub Centroid"
+    if reg == "exact_match":
+        return "Inverse-Variance GNSS Co-Match + Street/Hub Snap"
+    return meth.replace("_", " ").title() if meth else "Kinematic Reconstruction"
+
 
 _INT_TOKEN_RE = re.compile(r"^[+-]?\d+$")
 
@@ -162,6 +240,12 @@ class MergedRecord:
     session_id: int
     dwell_cluster_id: Optional[int]
     notes: str = ""
+    raw_latitude: Optional[float] = None
+    raw_longitude: Optional[float] = None
+    raw_gps_accuracy_m: Optional[float] = None
+    refinement_shift_m: Optional[float] = None
+    refinement_status: str = ""
+    scientific_method: str = ""
 
     def to_row_dict(self, measure_fields: Optional[Sequence[str]] = None) -> dict[str, object]:
         """Serialize record into a schema-consistent typed dictionary."""
@@ -181,6 +265,10 @@ class MergedRecord:
             "datetime_utc": str(self.datetime_utc),
             "latitude": _clean_optional_float(self.latitude),
             "longitude": _clean_optional_float(self.longitude),
+            "raw_latitude": _clean_optional_float(self.raw_latitude),
+            "raw_longitude": _clean_optional_float(self.raw_longitude),
+            "raw_gps_accuracy_m": _clean_optional_float(self.raw_gps_accuracy_m),
+            "refinement_shift_m": _clean_optional_float(self.refinement_shift_m),
         }
 
         for col in active_fields:
@@ -207,6 +295,21 @@ class MergedRecord:
         if az >= 360.0 or az < 0.0:
             az = 0.0
 
+        ref_status = (
+            str(self.refinement_status)
+            if str(self.refinement_status).strip()
+            else describe_refinement_status(
+                self.regime, self.location_method, self.movement_mode, self.notes
+            )
+        )
+        sci_method = (
+            str(self.scientific_method)
+            if str(self.scientific_method).strip()
+            else describe_scientific_method(self.regime, self.location_method)
+        )
+
+        row["refinement_status"] = ref_status
+        row["scientific_method"] = sci_method
         row["regime"] = str(self.regime)
         row["location_method"] = str(self.location_method)
         row["movement_mode"] = str(self.movement_mode)

@@ -101,6 +101,12 @@ def test_dataclass_field_contracts_match_project_spec() -> None:
         "session_id",
         "dwell_cluster_id",
         "notes",
+        "raw_latitude",
+        "raw_longitude",
+        "raw_gps_accuracy_m",
+        "refinement_shift_m",
+        "refinement_status",
+        "scientific_method",
     ]
     assert [f.name for f in fields(TrajectorySegment)] == [
         "segment_id",

@@ -344,6 +344,7 @@ class _BasePluginTask(QgsTask):
     """Base cancellable QgsTask storing exceptions safely without touching GUI widgets in run()."""
 
     statusChanged = pyqtSignal(str, int)
+    subStatusChanged = pyqtSignal(str, int)
 
     def __init__(
         self,
@@ -360,6 +361,7 @@ class _BasePluginTask(QgsTask):
         self.error_message: str = ""
         self.was_canceled: bool = False
         self.last_progress_pct: float = 0.0
+        self.last_sub_progress_pct: int = 0
 
     def detach_callbacks(self) -> None:
         """Detach UI callbacks prior to dock/plugin unload so finished() never touches dead widgets."""
@@ -400,6 +402,21 @@ class _BasePluginTask(QgsTask):
                 self.was_canceled = True
                 return True
         return False
+
+    def _report_sub_progress(self, message: str, sub_pct: float) -> None:
+        """Emit non-monotonic 0..100% sub-stage progress for the secondary sub-step bar."""
+        if self._check_canceled():
+            return
+        clamped = int(round(max(0.0, min(100.0, float(sub_pct)))))
+        self.last_sub_progress_pct = clamped
+        try:
+            self.subStatusChanged.emit(str(message or ""), clamped)
+        except RuntimeError as exc:
+            QgsMessageLog.logMessage(
+                f"QgsTask subStatusChanged emit note: {exc}",
+                LOG_TAG,
+                Qgis.MessageLevel.Info,
+            )
 
     def _report_progress(self, message: str, pct: float) -> None:
         """Safely clamp monotonic progress, update QgsTask, and emit queued statusChanged."""
@@ -552,8 +569,10 @@ class TrajectoryMergeTask(_BasePluginTask):
                 return False
 
             self._report_progress("Preparing sensor & position inputs...", 2.0)
+            self._report_sub_progress("Validating loaded sensor & GNSS streams...", 25)
 
             if not self.measures and self.measures_path:
+                self._report_sub_progress("Parsing environmental sensor CSV...", 45)
                 loaded_m, loaded_fields, stats = load_measures_csv(
                     self.measures_path,
                     mask_sentinel_zeros=self.options.mask_sentinel_zeros,
@@ -567,6 +586,7 @@ class TrajectoryMergeTask(_BasePluginTask):
                 return False
 
             if not self.positions and (self.positions_path or self.aux_kml_path):
+                self._report_sub_progress("Parsing GNSS track positions...", 75)
                 primary: list[PositionRecord] = []
                 aux: list[PositionRecord] = []
                 if self.positions_path:
@@ -605,6 +625,7 @@ class TrajectoryMergeTask(_BasePluginTask):
                 road_layer=self._road_layer_clone,
                 feedback=self._feedback,
                 progress_callback=self._emit_merge_progress,
+                sub_progress_callback=self._report_sub_progress,
             )
 
             if self._check_canceled():
@@ -617,6 +638,7 @@ class TrajectoryMergeTask(_BasePluginTask):
                 if len(ts_positions) >= 3:
                     self._feedback.set_range(84.0, 99.0, "Evaluating spatial cross-validation...")
                     self._report_progress("Evaluating spatial cross-validation...", 84.0)
+                    self._report_sub_progress("Running LOOCV & 5-min block holdout benchmarks...", 35)
                     self.cv_report = CrossValidator.evaluate(
                         positions=ts_positions,
                         options=self.options,
@@ -629,6 +651,7 @@ class TrajectoryMergeTask(_BasePluginTask):
             if self._check_canceled():
                 return False
 
+            self._report_sub_progress("Completed all trajectory refinement stages.", 100)
             self._report_progress("Trajectory reconstruction complete.", 100.0)
             return True
         except Exception as exc:
