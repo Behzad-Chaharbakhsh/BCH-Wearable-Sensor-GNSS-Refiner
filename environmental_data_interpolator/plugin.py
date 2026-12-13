@@ -20,8 +20,8 @@ from .processing.provider import EnvDataInterpolatorProvider
 class EnvDataInterpolatorPlugin:
     """Official QGIS plugin controller managing Vector menu, toolbar, dock, and Processing."""
 
-    PLUGIN_NAME = "Environmental Data Interpolator by BCH"
-    MENU_NAME = "&Environmental Data Interpolator by BCH"
+    PLUGIN_NAME = "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
+    MENU_NAME = "&BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
     RIGHT_DOCK_AREA = Qt.DockWidgetArea.RightDockWidgetArea
 
     def __init__(self, iface: object) -> None:
@@ -114,7 +114,7 @@ class EnvDataInterpolatorPlugin:
         self.action = QAction(self._resolve_icon(), self.PLUGIN_NAME, parent_obj)
         self.action.setObjectName("ediToggleDockAction")
         self.action.setStatusTip(
-            "Open Environmental Data Interpolator by BCH trajectory & cartography workspace"
+            "Open BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) workspace"
         )
         self.action.triggered.connect(self.show_dock)
 

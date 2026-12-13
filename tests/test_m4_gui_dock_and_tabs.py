@@ -73,7 +73,7 @@ def test_modular_dock_line_budget_tab_order_and_zero_tmp_branding(tmp_path: Path
         dock.merge_progress_bar.render(p2)
         p2.end()
         assert not bar_img.isNull()
-        assert "Environmental Data Interpolator" in dock.about_browser.toPlainText()
+        assert "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)" in dock.about_browser.toPlainText()
     finally:
         dock.cleanup()
         dock.deleteLater()
@@ -319,7 +319,7 @@ def test_corrupted_qsettings_coercion_and_legacy_osrm_sanitization(tmp_path: Pat
         assert dock.class_count_spin.value() == 7
         assert dock.osrm_url_edit.text() == ""
         assert dock.chart_watermark_text_edit.text() == "Behzad Chaharbakhsh"
-        assert dock.map_title_edit.text() == "Environmental Data Interpolator by BCH"
+        assert dock.map_title_edit.text() == "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
         assert dock.map_subtitle_edit.text() != "None"
     finally:
         dock.cleanup()

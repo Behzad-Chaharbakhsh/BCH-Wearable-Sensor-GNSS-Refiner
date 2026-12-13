@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+import re
 import sqlite3
 import tempfile
 from typing import Optional
@@ -313,11 +314,55 @@ def resolve_safe_export_dir(
             if not _is_inside_plugin(proj_parent):
                 return proj_parent.resolve(strict=False)
 
+    try:
+        from qgis.PyQt.QtCore import QStandardPaths
+
+        dl_str = str(
+            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation) or ""
+        ).strip()
+    except (ImportError, RuntimeError, TypeError):
+        dl_str = ""
+
+    if dl_str:
+        dl_dir = Path(dl_str).expanduser()
+        if dl_dir.is_dir() and not _is_inside_plugin(dl_dir):
+            return dl_dir.resolve(strict=False)
+
+    user_downloads = Path.home() / "Downloads"
+    if user_downloads.is_dir() and not _is_inside_plugin(user_downloads):
+        return user_downloads.resolve(strict=False)
+
     user_home = Path.home()
     if not _is_inside_plugin(user_home):
         return user_home.resolve(strict=False)
 
     return Path(tempfile.gettempdir()).resolve(strict=False)
+
+
+def slugify_export_token(raw: str, fallback: str = "") -> str:
+    """Sanitize a filename stem or suffix into a safe cross-platform ASCII/identifier token."""
+    cleaned = re.sub(r"[^0-9A-Za-z._-]+", "_", str(raw or "").strip())
+    cleaned = re.sub(r"_+", "_", cleaned).strip("._-")
+    return cleaned or fallback
+
+
+def derive_dataset_export_stem(*raw_paths: str, fallback: str = "sensor_campaign") -> str:
+    """Derive a clean, recognizable filename stem from the active measures/GNSS/KML input paths."""
+    for raw_txt in raw_paths:
+        if raw_txt and str(raw_txt).strip():
+            stem = slugify_export_token(Path(str(raw_txt).strip()).stem)
+            if stem:
+                return stem[:64]
+    return fallback
+
+
+def format_suggested_export_path(base_dir: str | Path, stem: str, suffix: str, ext: str) -> str:
+    """Format a Save-dialog default file path inside base_dir matching the active dataset stem."""
+    clean_stem = slugify_export_token(stem, "sensor_campaign")
+    clean_suf = slugify_export_token(suffix)
+    clean_ext = str(ext or "").lstrip(".")
+    fname = f"{clean_stem}_{clean_suf}.{clean_ext}" if clean_suf else f"{clean_stem}.{clean_ext}"
+    return str(Path(base_dir) / fname)
 
 
 def coerce_qgs_attribute(val: object, kind: str = "string") -> object:
@@ -519,12 +564,15 @@ __all__ = [
     "SMOOTH_TRANSFORM",
     "TEXT_ANTIALIASING",
     "coerce_qgs_attribute",
+    "derive_dataset_export_stem",
     "ensure_gpkg_delete_journal_mode",
     "extract_gpkg_path",
+    "format_suggested_export_path",
     "is_layer_alive",
     "is_project_alive",
     "make_qgs_field",
     "normalize_field_kind",
     "resolve_safe_export_dir",
     "save_layer_default_style",
+    "slugify_export_token",
 ]

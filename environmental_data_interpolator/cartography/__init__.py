@@ -23,6 +23,7 @@ from .compat import (
 from .layers import (
     LayerBundle,
     build_trajectory_layers,
+    embed_qgis_project_in_geopackage,
     pick_default_target_field,
 )
 from .print_layout import (
@@ -36,6 +37,7 @@ from .symbology import (
     SUPPORTED_COLOR_RAMPS,
     StationaryHubSummary,
     apply_publication_symbology,
+    format_points_layer_display_name,
     resolve_color_ramp,
     resolve_who_aqi_bands,
     summarize_stationary_hubs,
@@ -55,8 +57,10 @@ __all__ = [
     "apply_publication_symbology",
     "build_trajectory_layers",
     "coerce_qgs_attribute",
+    "embed_qgis_project_in_geopackage",
     "export_all_field_maps_zip",
     "export_publication_map",
+    "format_points_layer_display_name",
     "get_basemap_attribution",
     "is_layer_alive",
     "is_project_alive",

@@ -1,35 +1,32 @@
 # SPDX-FileCopyrightText: 2026 Behzad Chaharbakhsh
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Modular 6-tab QDockWidget coordinator for Environmental Data Interpolator by BCH."""
+"""Modular 6-tab QDockWidget coordinator for BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from qgis.core import (
-    Qgis, QgsCoordinateReferenceSystem, QgsMessageLog, QgsProject, QgsRectangle, QgsTask, QgsVectorLayer,
-)
+from qgis.core import Qgis, QgsCoordinateReferenceSystem, QgsMessageLog, QgsProject, QgsTask, QgsVectorLayer
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QSettings, QTimer
+from qgis.PyQt.QtCore import QSettings
 from qgis.PyQt.QtGui import QCloseEvent
-from qgis.PyQt.QtWidgets import QDockWidget, QScrollArea, QTabWidget, QVBoxLayout, QWidget
+from qgis.PyQt.QtWidgets import QDockWidget, QTabWidget, QVBoxLayout, QWidget
 
-from ..cartography.compat import LOG_TAG, is_layer_alive, is_project_alive, resolve_safe_export_dir
-from ..cartography.layers import LayerBundle
+from ..cartography.compat import (
+    LOG_TAG, derive_dataset_export_stem, format_suggested_export_path,
+    is_layer_alive, is_project_alive, resolve_safe_export_dir,
+)
 from ..core.merge_engine import MergeEngine
-from ..core.models import EngineOptions, MeasureRecord, MergeResult, PositionRecord, ValidationReport
+from ..core.models import EngineOptions, MergeResult, ValidationReport
 from ..core.tasks import (
-    CrossValidationTask, TrajectoryMergeTask, cancel_task_safely, safe_disconnect, submit_task,
-    wait_for_qgstask,
+    CrossValidationTask, TrajectoryMergeTask, cancel_task_safely, safe_disconnect,
+    safe_qsettings_str, submit_task, wait_for_qgstask,
 )
 from ..core.validation import CrossValidator
 from .tabs import LEGACY_DOCK_METHOD_MAP, ChartsTab, InfoTab, InputTab, LayersTab, MapTab, MergeTab
-from .widgets.branding import BrandRibbonBanner, make_width_clamped_scroll
-
-
-def _wrap_scroll(panel: QWidget, parent: QWidget) -> QScrollArea:
-    return make_width_clamped_scroll(panel, parent)
+from .widgets.branding import BrandRibbonBanner, PLUGIN_DISPLAY_NAME, make_width_clamped_scroll
 
 
 class EnvDataInterpolatorDock(QDockWidget):
@@ -40,34 +37,25 @@ class EnvDataInterpolatorDock(QDockWidget):
     def __init__(
         self, iface: object, parent: Optional[QWidget] = None, settings: Optional[QSettings] = None
     ) -> None:
-        main_win = iface.mainWindow() if callable(getattr(iface, "mainWindow", None)) else None
-        eff_parent = parent if isinstance(parent, QWidget) else (
-            main_win if isinstance(main_win, QWidget) else None
-        )
-        super().__init__("Environmental Data Interpolator by BCH", eff_parent)
+        mw = iface.mainWindow() if callable(getattr(iface, "mainWindow", None)) else None
+        eff_p = parent if isinstance(parent, QWidget) else (mw if isinstance(mw, QWidget) else None)
+        super().__init__(PLUGIN_DISPLAY_NAME, eff_p)
         self.setObjectName("EnvDataInterpolatorDock")
-        self.iface = iface
-        self.plugin_dir: str = str(Path(__file__).resolve().parent.parent)
+        self.iface, self.plugin_dir = iface, str(Path(__file__).resolve().parent.parent)
         self.settings: QSettings = settings if settings is not None else QSettings()
         self._restoring_settings = self._project_signals_connected = False
         self._active_task: Optional[QgsTask] = None
-        self._spawned_tasks: set[QgsTask] = set()
-        self._owned_timers: list[QTimer] = []
-
-        self.measure_records: list[MeasureRecord] = []
-        self.position_records: list[PositionRecord] = []
-        self.kml_records: list[PositionRecord] = []
-        self.measure_fields: list[str] = []
-        self.ingest_stats: dict[str, int] = {}
-        self.merge_result: Optional[MergeResult] = None
-        self.cv_report: Optional[ValidationReport] = None
-        self.detected_crs: Optional[QgsCoordinateReferenceSystem] = None
-        self.export_extent: Optional[QgsRectangle] = None
-        self.layer_bundle: Optional[LayerBundle] = None
-        self._merged_layer: Optional[QgsVectorLayer] = None
-        self._route_layer: Optional[QgsVectorLayer] = None
-        self._columns_layer: Optional[QgsVectorLayer] = None
-        self.last_warning = self.last_error = ""
+        self._spawned_tasks, self._owned_timers = set(), []
+        self._last_user_export_dir = safe_qsettings_str(
+            self.settings.value(f"{self.SETTINGS_PREFIX}/last_export_dir", ""), ""
+        ).strip()
+        self.merge_run_count = 0
+        self.last_merge_time_str = self.last_merge_method_label = self.last_merge_routing_label = ""
+        self._cv_options_signature = self.last_warning = self.last_error = ""
+        self.measure_records, self.position_records, self.kml_records = [], [], []
+        self.measure_fields, self.ingest_stats = [], {}
+        self.merge_result = self.cv_report = self.detected_crs = self.export_extent = self.layer_bundle = None
+        self._merged_layer = self._route_layer = self._columns_layer = None
 
         root = QWidget(self)
         root_layout = QVBoxLayout(root)
@@ -78,38 +66,28 @@ class EnvDataInterpolatorDock(QDockWidget):
 
         self.tabs = QTabWidget(root)
         self.tabs.setDocumentMode(True)
-        self.input_panel = InputTab(self, self.tabs)
-        self.merge_panel = MergeTab(self, self.tabs)
-        self.layers_panel = LayersTab(self, self.tabs)
-        self.charts_panel = ChartsTab(self, self.tabs)
-        self.map_panel = MapTab(self, self.tabs)
-        self.info_panel = InfoTab(self, self.tabs)
+        self.input_panel, self.merge_panel = InputTab(self, self.tabs), MergeTab(self, self.tabs)
+        self.layers_panel, self.charts_panel = LayersTab(self, self.tabs), ChartsTab(self, self.tabs)
+        self.map_panel, self.info_panel = MapTab(self, self.tabs), InfoTab(self, self.tabs)
         self._panels = (
             self.input_panel, self.merge_panel, self.layers_panel,
             self.charts_panel, self.map_panel, self.info_panel,
         )
-
-        self.input_tab = _wrap_scroll(self.input_panel, self.tabs)
-        self.merge_tab = _wrap_scroll(self.merge_panel, self.tabs)
-        self.layers_tab = _wrap_scroll(self.layers_panel, self.tabs)
-        self.charts_tab = self.charts_panel
-        self.map_tab = self.map_panel
-        self.info_tab = _wrap_scroll(self.info_panel, self.tabs)
-        self.about_tab = self.info_tab
-
-        for idx, (widget, title, tip) in enumerate(
-            (
-                (self.input_tab, "Input", "Load the source CSV and optional KML/GPX files."),
-                (self.merge_tab, "Merge", "Run the merge engine, cross-validation, and review diagnostics."),
-                (self.layers_tab, "QGIS", "Add trajectory layers to QGIS and style symbology."),
-                (self.charts_tab, "Charts", "Preview diagnostic charts and export graphics or HTML5 reports."),
-                (self.map_tab, "Map", "Manage basemaps, CRS behavior, and publication map exports."),
-                (self.about_tab, "Info", "Read plugin information, acknowledgements, and contact details."),
-            )
-        ):
+        self.input_tab = make_width_clamped_scroll(self.input_panel, self.tabs)
+        self.merge_tab = make_width_clamped_scroll(self.merge_panel, self.tabs)
+        self.layers_tab = make_width_clamped_scroll(self.layers_panel, self.tabs)
+        self.charts_tab, self.map_tab = self.charts_panel, self.map_panel
+        self.info_tab = self.about_tab = make_width_clamped_scroll(self.info_panel, self.tabs)
+        for idx, (widget, title, tip) in enumerate((
+            (self.input_tab, "Input", "Load the source CSV and optional KML/GPX files."),
+            (self.merge_tab, "Merge", "Run the merge engine, cross-validation, and review diagnostics."),
+            (self.layers_tab, "QGIS", "Add trajectory layers to QGIS and style symbology."),
+            (self.charts_tab, "Charts", "Preview diagnostic charts and export graphics or HTML5 reports."),
+            (self.map_tab, "Map", "Manage basemaps, CRS behavior, and publication map exports."),
+            (self.about_tab, "Info", "Read plugin information, academic citation, ORCID, and license."),
+        )):
             self.tabs.addTab(widget, title)
             self.tabs.setTabToolTip(idx, tip)
-
         root_layout.addWidget(self.tabs, 1)
         self.setWidget(root)
         self._restore_settings()
@@ -149,11 +127,34 @@ class EnvDataInterpolatorDock(QDockWidget):
         self._push_bar(message, Qgis.MessageLevel.Critical, 7)
 
     def _default_export_dir(self) -> str:
-        cand = (
-            self.input_panel.measures_path_edit.text().strip()
-            or self.input_panel.positions_path_edit.text().strip()
+        return str(resolve_safe_export_dir(self._last_user_export_dir or None, self.plugin_dir, QgsProject.instance()))
+
+    def remember_export_path(self, chosen_path: Optional[str | Path]) -> None:
+        if chosen_path is None:
+            return
+        p = Path(chosen_path).expanduser()
+        cand_dir = p if p.is_dir() else p.parent
+        safe = resolve_safe_export_dir(cand_dir, self.plugin_dir, None)
+        if safe == cand_dir.resolve(strict=False):
+            self._last_user_export_dir = str(safe)
+            if callable(getattr(self.settings, "setValue", None)):
+                self.settings.setValue(f"{self.SETTINGS_PREFIX}/last_export_dir", self._last_user_export_dir)
+
+    def active_dataset_stem(self) -> str:
+        ip = self.input_panel
+        return derive_dataset_export_stem(
+            ip.measures_path_edit.text(), ip.positions_path_edit.text(), ip.kml_path_edit.text()
         )
-        return str(resolve_safe_export_dir(cand, self.plugin_dir, QgsProject.instance()))
+
+    def suggested_export_path(self, suffix: str, ext: str) -> str:
+        return format_suggested_export_path(self._default_export_dir(), self.active_dataset_stem(), suffix, ext)
+
+    def _options_signature(self, opts: EngineOptions) -> str:
+        return "|".join(str(x) for x in (
+            opts.interpolation_method, opts.smart_autopilot, opts.auto_fetch_osm_streets, opts.prefer_network,
+            opts.osrm_base_url, opts.enable_spike_filter, opts.exact_match_seconds, opts.dwell_radius_m,
+            opts.dwell_min_seconds, opts.max_interpolation_gap_seconds, opts.allow_coarse_long_gap_hold,
+        ))
 
     def _connect_project_signals(self) -> None:
         proj = QgsProject.instance()
@@ -177,8 +178,7 @@ class EnvDataInterpolatorDock(QDockWidget):
     def _on_layer_will_be_removed(self, layer_id: str) -> None:
         if self.layer_bundle is not None:
             for slot in (
-                "points_layer", "anchors_layer", "routes_layer",
-                "uncertainty_layer", "surface_layer", "kml_layer",
+                "points_layer", "anchors_layer", "routes_layer", "uncertainty_layer", "surface_layer", "kml_layer",
             ):
                 lyr = getattr(self.layer_bundle, slot, None)
                 if lyr is not None and (not is_layer_alive(lyr) or lyr.id() == layer_id):
@@ -208,36 +208,37 @@ class EnvDataInterpolatorDock(QDockWidget):
             self._restoring_settings = False
 
     def _save_settings(self, *_args: object) -> None:
-        if self._restoring_settings:
-            return
-        for panel in self._panels:
-            panel.save_settings(self.settings, self.SETTINGS_PREFIX)
+        if not self._restoring_settings:
+            for panel in self._panels:
+                panel.save_settings(self.settings, self.SETTINGS_PREFIX)
 
     def _connect_settings_signals(self) -> None:
         for panel in self._panels:
             panel.connect_settings_signals(self._save_settings)
 
-    def run_startup_experience(self) -> None:
-        self.ensure_startup_state()
-
     def ensure_startup_state(self) -> None:
         self.merge_panel.refresh_road_layers()
+
+    run_startup_experience = ensure_startup_state
 
     def reset_for_reopen(self) -> None:
         self.cancel_active_task()
         self.map_panel.clear_export_extent()
         for coll in (
-            self.measure_records, self.position_records, self.kml_records,
-            self.measure_fields, self.ingest_stats,
+            self.measure_records, self.position_records, self.kml_records, self.measure_fields, self.ingest_stats,
         ):
             coll.clear()
         self.merge_result = self.cv_report = None
+        self.merge_run_count, self.last_merge_time_str = 0, ""
         self.input_panel.reset_inputs()
-        self.merge_panel.merge_progress_bar.setValue(0)
-        self.merge_panel.merge_status_label.setText("Ready to reconstruct trajectory.")
-        self.merge_panel.merge_summary_text.clear()
-        self.merge_panel.export_csv_button.setEnabled(False)
-        self.merge_panel.export_geojson_button.setEnabled(False)
+        mp = self.merge_panel
+        mp.merge_progress_bar.setValue(0)
+        mp.merge_sub_progress_bar.setValue(0)
+        mp.merge_status_label.setText("Ready to reconstruct trajectory.")
+        mp.merge_sub_status_label.setText("Sub-step: Idle")
+        mp.merge_summary_text.clear()
+        mp.export_csv_button.setEnabled(False)
+        mp.export_geojson_button.setEnabled(False)
         self.charts_panel.chart_view.clear_chart()
 
     def build_engine_options(self) -> EngineOptions:
@@ -252,44 +253,65 @@ class EnvDataInterpolatorDock(QDockWidget):
     def _ensure_inputs_ready(self) -> bool:
         return bool(self.measure_records and self.position_records) or self.input_panel.load_input_files(False)
 
-    def _apply_merge_result(self, result: MergeResult) -> None:
+    def _apply_merge_result(self, result: MergeResult, active_opts: Optional[EngineOptions] = None) -> None:
+        opts = active_opts if active_opts is not None else self.build_engine_options()
+        sig = self._options_signature(opts)
+        if self.cv_report is not None and self._cv_options_signature and self._cv_options_signature != sig:
+            self.cv_report = None
         self.merge_result = result
+        self.merge_run_count += 1
+        self.last_merge_time_str = datetime.now().strftime("%H:%M:%S")
+        mp = self.merge_panel
+        self.last_merge_method_label = mp.interpolation_method_combo.currentText().strip()
+        self.last_merge_routing_label = mp.routing_combo.currentText().strip()
         epsg = result.diagnostics.detected_projected_epsg
-        if epsg is not None:
-            crs = QgsCoordinateReferenceSystem.fromEpsgId(int(epsg))
-            if crs.isValid():
-                self.detected_crs = crs
+        if epsg is not None and QgsCoordinateReferenceSystem.fromEpsgId(int(epsg)).isValid():
+            self.detected_crs = QgsCoordinateReferenceSystem.fromEpsgId(int(epsg))
         self.map_panel.apply_detected_crs()
-        self.merge_panel.merge_progress_bar.setValue(100)
-        self.merge_panel.merge_status_label.setText(
-            f"Merged {len(result.records):,} records ({result.diagnostics.resolved_count:,} resolved)."
+        mp.merge_progress_bar.setValue(100)
+        mp.merge_sub_progress_bar.setValue(100)
+        mp.merge_status_label.setText(
+            f"Run #{self.merge_run_count}: Merged {len(result.records):,} records "
+            f"({result.diagnostics.resolved_count:,} resolved) via {self.last_merge_method_label}."
         )
-        self.merge_panel.export_csv_button.setEnabled(True)
-        self.merge_panel.export_geojson_button.setEnabled(True)
+        mp.merge_sub_status_label.setText(
+            f"Completed at {self.last_merge_time_str} — ready for QGIS layers, charts & exports."
+        )
+        mp.export_csv_button.setEnabled(True)
+        mp.export_geojson_button.setEnabled(True)
         self.layers_panel.populate_symbology_fields(result.numeric_fields)
         self.charts_panel.populate_chart_fields(result.numeric_fields)
-        self.merge_panel.render_summary(result, self.cv_report)
+        mp.render_summary(result, self.cv_report)
         self.charts_panel.refresh_chart()
 
-    def _apply_cv_report(self, report: ValidationReport) -> None:
-        self.cv_report = report
-        self.merge_panel.merge_progress_bar.setValue(100)
-        self.merge_panel.merge_status_label.setText(
+    def _apply_cv_report(self, report: ValidationReport, active_opts: Optional[EngineOptions] = None) -> None:
+        opts = active_opts if active_opts is not None else self.build_engine_options()
+        self._cv_options_signature, self.cv_report = self._options_signature(opts), report
+        mp = self.merge_panel
+        mp.merge_progress_bar.setValue(100)
+        mp.merge_sub_progress_bar.setValue(100)
+        mp.merge_status_label.setText(
             f"CV complete — best: {report.best_method} (median {report.best_median_error_m:.2f} m)."
         )
-        self.merge_panel.render_summary(self.merge_result, report)
+        mp.merge_sub_status_label.setText("Cross-validation holdout evaluation complete.")
+        mp.render_summary(self.merge_result, report)
         if self.merge_result is not None:
             self.charts_panel.refresh_chart()
 
-    def _on_task_status(self, message: str, pct: int) -> None:
+    def _valid_task_sender(self) -> bool:
         if sip.isdeleted(self) or sip.isdeleted(self.merge_panel):
-            return
-        sender = self.sender()
-        if sender is not None and sender is not self._active_task:
-            return
-        self.merge_panel.merge_progress_bar.setValue(max(0, min(100, int(pct))))
-        if message:
-            self.merge_panel.merge_status_label.setText(message)
+            return False
+        return self.sender() is None or self.sender() is self._active_task
+
+    def _on_task_status(self, message: str, pct: int) -> None:
+        if self._valid_task_sender():
+            self.merge_panel.merge_progress_bar.setValue(max(0, min(100, int(pct))))
+            if message:
+                self.merge_panel.merge_status_label.setText(message)
+
+    def _on_task_sub_status(self, message: str, sub_pct: int) -> None:
+        if self._valid_task_sender():
+            self.merge_panel.update_sub_progress(message, sub_pct)
 
     def _launch_task(self, task: QgsTask, status_text: str) -> None:
         spawned = self._spawned_tasks
@@ -297,6 +319,8 @@ class EnvDataInterpolatorDock(QDockWidget):
         task.taskCompleted.connect(lambda t=task: spawned.discard(t))
         task.taskTerminated.connect(lambda t=task: spawned.discard(t))
         task.statusChanged.connect(self._on_task_status)  # type: ignore[attr-defined]
+        if hasattr(task, "subStatusChanged"):
+            task.subStatusChanged.connect(self._on_task_sub_status)  # type: ignore[attr-defined]
         self._active_task = task
         self.merge_panel.set_busy_state(True, status_text)
         submit_task(task)
@@ -311,6 +335,7 @@ class EnvDataInterpolatorDock(QDockWidget):
         self.merge_panel.set_busy_state(False)
         if getattr(task, "was_canceled", False):
             self.merge_panel.merge_status_label.setText(f"{label} canceled.")
+            self.merge_panel.merge_sub_status_label.setText("Sub-step: Canceled by user.")
         elif getattr(task, "error_message", ""):
             self._notify_error(f"{label} failed: {getattr(task, 'error_message', '')}")
 
@@ -318,23 +343,17 @@ class EnvDataInterpolatorDock(QDockWidget):
         if not self._ensure_inputs_ready():
             return None
         self.cancel_active_task()
+        opts = self.build_engine_options()
 
         def _done(t: TrajectoryMergeTask, ok: bool) -> None:
-            if sip.isdeleted(self) or sip.isdeleted(self.merge_panel) or self._active_task is not t:
-                return
-            self._finish_task_ui(t, "Merge")
-            if (
-                ok
-                and not getattr(t, "was_canceled", False)
-                and not t.isCanceled()
-                and t.result is not None
-            ):
-                self._apply_merge_result(t.result)
+            if not (sip.isdeleted(self) or sip.isdeleted(self.merge_panel) or self._active_task is not t):
+                self._finish_task_ui(t, "Merge")
+                if ok and not getattr(t, "was_canceled", False) and not t.isCanceled() and t.result is not None:
+                    self._apply_merge_result(t.result, active_opts=opts)
 
         task = TrajectoryMergeTask(
-            measures=self.measure_records, positions=self.position_records,
-            measure_fields=self.measure_fields, options=self.build_engine_options(),
-            road_layer=self.selected_road_layer(), on_finished=_done,
+            measures=self.measure_records, positions=self.position_records, measure_fields=self.measure_fields,
+            options=opts, road_layer=self.selected_road_layer(), on_finished=_done,
         )
         self._launch_task(task, "Running trajectory reconstruction in background...")
         return task
@@ -342,34 +361,28 @@ class EnvDataInterpolatorDock(QDockWidget):
     def run_merge_sync(self) -> Optional[MergeResult]:
         if not self._ensure_inputs_ready():
             return None
+        opts = self.build_engine_options()
         res = MergeEngine.merge(
             measures=self.measure_records, positions=self.position_records,
-            measure_fields=self.measure_fields, options=self.build_engine_options(),
-            road_layer=self.selected_road_layer(),
+            measure_fields=self.measure_fields, options=opts, road_layer=self.selected_road_layer(),
         )
-        self._apply_merge_result(res)
+        self._apply_merge_result(res, active_opts=opts)
         return res
 
     def _run_cross_validation(self) -> Optional[CrossValidationTask]:
         if not self.position_records and not self.input_panel.load_input_files(False):
             return None
         self.cancel_active_task()
+        opts = self.build_engine_options()
 
         def _done(t: CrossValidationTask, ok: bool) -> None:
-            if sip.isdeleted(self) or sip.isdeleted(self.merge_panel) or self._active_task is not t:
-                return
-            self._finish_task_ui(t, "Cross-validation")
-            if (
-                ok
-                and not getattr(t, "was_canceled", False)
-                and not t.isCanceled()
-                and t.report is not None
-            ):
-                self._apply_cv_report(t.report)
+            if not (sip.isdeleted(self) or sip.isdeleted(self.merge_panel) or self._active_task is not t):
+                self._finish_task_ui(t, "Cross-validation")
+                if ok and not getattr(t, "was_canceled", False) and not t.isCanceled() and t.report is not None:
+                    self._apply_cv_report(t.report, active_opts=opts)
 
         task = CrossValidationTask(
-            positions=self.position_records, options=self.build_engine_options(),
-            road_layer=self.selected_road_layer(), on_finished=_done,
+            positions=self.position_records, options=opts, road_layer=self.selected_road_layer(), on_finished=_done,
         )
         self._launch_task(task, "Running holdout cross-validation in background...")
         return task
@@ -377,20 +390,23 @@ class EnvDataInterpolatorDock(QDockWidget):
     def run_cross_validation_sync(self) -> Optional[ValidationReport]:
         if not self.position_records and not self.input_panel.load_input_files(False):
             return None
+        opts = self.build_engine_options()
         rep = CrossValidator.evaluate(
-            positions=self.position_records, options=self.build_engine_options(),
-            road_layer=self.selected_road_layer(),
+            positions=self.position_records, options=opts, road_layer=self.selected_road_layer()
         )
-        self._apply_cv_report(rep)
+        self._apply_cv_report(rep, active_opts=opts)
         return rep
 
+    def _detach_task(self, t: QgsTask) -> None:
+        if not sip.isdeleted(t):
+            safe_disconnect(getattr(t, "statusChanged", None), self._on_task_status)
+            safe_disconnect(getattr(t, "subStatusChanged", None), self._on_task_sub_status)
+        cancel_task_safely(t, detach=True)
+
     def cancel_active_task(self) -> None:
-        t = self._active_task
-        self._active_task = None
+        t, self._active_task = self._active_task, None
         if t is not None:
-            if not sip.isdeleted(t):
-                safe_disconnect(getattr(t, "statusChanged", None), self._on_task_status)
-            cancel_task_safely(t, detach=True)
+            self._detach_task(t)
         if not sip.isdeleted(self) and not sip.isdeleted(self.merge_panel):
             self.merge_panel.set_busy_state(False, "Task canceled." if t is not None else "")
 
@@ -398,9 +414,7 @@ class EnvDataInterpolatorDock(QDockWidget):
         task = self._active_task
         if task is None or sip.isdeleted(task):
             return True
-        wait_for_qgstask(
-            task, self, self._owned_timers, lambda: self._active_task is task, timeout_ms
-        )
+        wait_for_qgstask(task, self, self._owned_timers, lambda: self._active_task is task, timeout_ms)
         return self._active_task is None
 
     def cleanup(self) -> None:
@@ -410,9 +424,7 @@ class EnvDataInterpolatorDock(QDockWidget):
         self._active_task = None
         self._spawned_tasks.clear()
         for t in tracked:
-            if not sip.isdeleted(t):
-                safe_disconnect(getattr(t, "statusChanged", None), self._on_task_status)
-            cancel_task_safely(t, detach=True)
+            self._detach_task(t)
         for tmr in list(self._owned_timers):
             if not sip.isdeleted(tmr):
                 tmr.stop()
@@ -424,6 +436,7 @@ class EnvDataInterpolatorDock(QDockWidget):
         self._disconnect_project_signals()
 
     cleanup_for_unload = cleanup
+    save_settings = _save_settings
 
     def closeEvent(self, event: Optional[QCloseEvent]) -> None:  # noqa: N802
         self.cancel_active_task()

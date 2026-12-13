@@ -382,7 +382,7 @@ def test_batch_export_task_and_plugin_dir_guard(tmp_path: Path) -> None:
 
 
 def test_bare_object_iface_and_reexport_shim() -> None:
-    assert __version__ == "1.1.0"
+    assert __version__ == "1.2.0"
     assert EnvDataInterpolatorDock is GuiDockClass
     assert BrandedProgressBar is not None
     assert ChartCanvasWidget is not None

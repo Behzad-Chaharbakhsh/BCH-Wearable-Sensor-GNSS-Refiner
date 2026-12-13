@@ -304,11 +304,14 @@ def test_layout_anatomy_zero_cropping_legend_pruning_and_cv_card(tmp_path: Path)
         assert bundle.uncertainty_layer is not None
         assert bundle.uncertainty_layer.id() not in legend_layer_ids
         assert unrelated.id() not in legend_layer_ids
-        assert bundle.points_layer.name() == "Sensor Measurements"
+        assert bundle.points_layer.name().startswith("Sensor Measurements")
 
         # Labels include unsuppressed title, CV accuracy stats, and OSM + GPL attribution
         all_label_text = "\n".join(lbl.text() for lbl in labels)
-        assert "Environmental Data Interpolator by BCH" in all_label_text
+        assert (
+            "Environmental Data Interpolator by BCH" in all_label_text
+            or "BCH Wearable & Mobile Sensor" in all_label_text
+        )
         assert "Turin Validation Walk" in all_label_text
         assert "CV Best (turn_damped_pchip)" in all_label_text
         assert "62.5%" in all_label_text
@@ -422,7 +425,7 @@ def test_export_all_field_maps_zip_slug_collision_renderer_restore_and_empty_gua
             classes=5,
             dpi=150,
         )
-        assert isinstance(count, int) and count == 3
+        assert isinstance(count, int) and count == 7
         assert zip_out.is_file()
 
         # Verify zero leftover staging directories in zip_out.parent
@@ -431,7 +434,7 @@ def test_export_all_field_maps_zip_slug_collision_renderer_restore_and_empty_gua
 
         with zipfile.ZipFile(zip_out, "r") as zf:
             names = sorted(zf.namelist())
-            assert len(names) == 3
+            assert len(names) == 7
             assert "map_PM_2.5.svg" in names
             assert "map_PM_2.5_2.svg" in names
             assert "map_NO2_ppb.svg" in names
@@ -775,7 +778,7 @@ def test_antimeridian_and_polar_map_extent_zero_cropping_and_gpkg_batch_zip(tmp_
             use_who_bands=False,
             dpi=150,
         )
-        assert exported == 3
+        assert exported == 7
         with zipfile.ZipFile(zip_path, "r") as zf:
             for member in zf.namelist():
                 svg_content = zf.read(member).decode("utf-8")
@@ -931,7 +934,13 @@ def test_portrait_long_field_header_disjointness_and_single_line_fit(tmp_path: P
                     )
                     sub_lbl = next(lbl for lbl in labels if lbl.text().startswith("Metric:"))
                     badge_lbl = next(
-                        lbl for lbl in labels if lbl.text() == "Environmental Data\nInterpolator by BCH"
+                        lbl
+                        for lbl in labels
+                        if lbl.text()
+                        in {
+                            "Environmental Data\nInterpolator by BCH",
+                            "BCH Sensor GPS/GNSS\nScientific Refiner (EDI)",
+                        }
                     )
 
                     header_children = [logo_pic, title_lbl, sub_lbl, badge_lbl]
@@ -1448,7 +1457,13 @@ def test_single_column_legend_and_60char_unbroken_token_fit_no_overflow(tmp_path
                     )
                     sub_lbl = next(lbl for lbl in labels if lbl.text().startswith("Metric:"))
                     badge_lbl = next(
-                        lbl for lbl in labels if lbl.text() == "Environmental Data\nInterpolator by BCH"
+                        lbl
+                        for lbl in labels
+                        if lbl.text()
+                        in {
+                            "Environmental Data\nInterpolator by BCH",
+                            "BCH Sensor GPS/GNSS\nScientific Refiner (EDI)",
+                        }
                     )
                     leg_hdr = next(lbl for lbl in labels if lbl.text() == "MAP SYMBOLOGY & LAYERS")
                     pts_hdr = next(

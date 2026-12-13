@@ -66,15 +66,15 @@ class EnvDataInterpolatorProvider(QgsProcessingProvider):
 
     def name(self) -> str:
         """Return short human-readable provider name for Processing Toolbox."""
-        return "Environmental Data Interpolator"
+        return "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
 
     def longName(self) -> str:
         """Return full provider title with attribution."""
-        return "Environmental Data Interpolator by BCH"
+        return "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
 
     def versionInfo(self) -> str:
         """Return semantic version string of the provider."""
-        return "1.1.0"
+        return "1.2.0"
 
     def icon(self) -> QIcon:
         """Load raster plugin icon with vector SVG fallback."""

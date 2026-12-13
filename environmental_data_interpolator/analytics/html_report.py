@@ -12,7 +12,11 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from ..core.models import MergeResult, ValidationReport
+from ..core.models import (
+    MergeResult,
+    ValidationReport,
+    describe_scientific_method,
+)
 from .charts import (
     _clean_display_text,
     _extract_numeric_value,
@@ -25,6 +29,35 @@ from .charts import (
     render_chart_svg_string,
 )
 from .themes import ChartTheme, get_chart_theme, get_who_guideline
+
+_HUMAN_REPORT_LABELS: dict[str, str] = {
+    "exact_match": "Exact GNSS Fix (≤5 s)",
+    "dwell_hold": "Stationary Stay-Hub Hold",
+    "dwell_cluster": "Stationary Stay-Hub Centroid",
+    "transit_interpolated": "Reconstructed Street Transit",
+    "boundary_hold": "Boundary Anchor Hold",
+    "boundary_anchor_hold": "Boundary Anchor Hold",
+    "unresolved_gap": "Unresolved Long GNSS Dropout",
+    "stationary": "Stationary Microenvironment",
+    "walking": "Pedestrian Walking (Sidewalk-Offset)",
+    "cycling": "Cycling / Micro-Mobility",
+    "driving": "Urban Vehicular Transit",
+    "rapid_transit": "Rail / Rapid Transit",
+    "unknown": "Unclassified Mobility Mode",
+}
+
+
+def _humanize_report_token(token: str) -> str:
+    raw = str(token or "").strip()
+    if not raw:
+        return "Unclassified"
+    low = raw.lower()
+    if low in _HUMAN_REPORT_LABELS:
+        return f"{_HUMAN_REPORT_LABELS[low]} [{raw}]"
+    sci = describe_scientific_method("", low)
+    if sci and sci.lower() != raw.replace("_", " ").lower():
+        return f"{sci} [{raw}]"
+    return raw.replace("_", " ").title()
 
 
 def _esc(value: object) -> str:
@@ -55,12 +88,12 @@ def _load_inline_masthead_logo() -> str:
         raw = svg_path.read_text(encoding="utf-8")
         raw = raw.replace('id="bg"', 'id="edi_rpt_bg"').replace("url(#bg)", "url(#edi_rpt_bg)")
         raw = raw.replace('id="glass"', 'id="edi_rpt_glass"').replace("url(#glass)", "url(#edi_rpt_glass)")
-        raw = raw.replace('width="256" height="256"', 'width="56" height="56"')
+        raw = raw.replace('width="256" height="256"', 'width="60" height="60"')
         return raw.strip()
     return (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">'
-        '<rect x="2" y="2" width="52" height="52" rx="12" fill="#0f766e"/>'
-        '<text x="28" y="34" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">BCH</text>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="60" viewBox="0 0 60 60">'
+        '<rect x="2" y="2" width="56" height="56" rx="13" fill="#0f766e"/>'
+        '<text x="30" y="36" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">BCH</text>'
         "</svg>"
     )
 
@@ -114,8 +147,9 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       border: 1px solid var(--border);
       margin-bottom: 22px;
     }}
-    .masthead h1 {{ margin: 0 0 4px 0; font-size: 1.42rem; }}
-    .masthead .meta {{ font-size: 0.9rem; opacity: 0.92; }}
+    .masthead h1 {{ margin: 0 0 4px 0; font-size: 1.38rem; }}
+    .masthead .sub-brand {{ font-size: 0.92rem; font-weight: 600; opacity: 0.96; margin-bottom: 6px; }}
+    .masthead .meta {{ font-size: 0.88rem; opacity: 0.92; }}
     .badge {{
       display: inline-block;
       padding: 2px 9px;
@@ -139,9 +173,14 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       padding-bottom: 8px;
       color: var(--primary);
     }}
+    .note-text {{
+      font-size: 0.88rem;
+      color: var(--muted);
+      margin: -4px 0 12px 0;
+    }}
     .kpi-grid {{
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
       gap: 14px;
     }}
     .kpi-card {{
@@ -150,9 +189,9 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       border-radius: 10px;
       padding: 13px 15px;
     }}
-    .kpi-label {{ font-size: 0.8rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
-    .kpi-val {{ font-size: 1.38rem; font-weight: 700; margin: 4px 0; color: var(--text); }}
-    .kpi-sub {{ font-size: 0.82rem; color: var(--muted); }}
+    .kpi-label {{ font-size: 0.78rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }}
+    .kpi-val {{ font-size: 1.35rem; font-weight: 700; margin: 4px 0; color: var(--text); }}
+    .kpi-sub {{ font-size: 0.81rem; color: var(--muted); }}
     .chart-grid {{
       display: grid;
       grid-template-columns: 1fr;
@@ -179,7 +218,7 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
     table {{
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.88rem;
+      font-size: 0.87rem;
     }}
     th, td {{
       padding: 8px 10px;
@@ -194,6 +233,18 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       gap: 18px;
     }}
     .exceed {{ color: var(--warn); font-weight: 700; }}
+    pre.cite-box {{
+      margin: 6px 0 0 0;
+      padding: 10px 12px;
+      background: var(--plot);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.80rem;
+      color: var(--text);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      user-select: all;
+    }}
     ul.audit-list {{ margin: 6px 0; padding-left: 20px; font-size: 0.88rem; color: var(--muted); }}
     footer.report-footer {{
       text-align: center;
@@ -226,6 +277,20 @@ def _build_kpi_section(result: MergeResult) -> str:
     mean_conf = f"{float(np.mean(resolved_confs)):.1f}%" if resolved_confs else "0.0%"
     total_len_km = sum(_finite_nonneg(s.length_m) for s in result.segments) / 1000.0
 
+    shift_vals = [
+        float(r.refinement_shift_m)
+        for r in result.records
+        if r.refinement_shift_m is not None and math.isfinite(float(r.refinement_shift_m))
+    ]
+    med_shift = f"{float(np.median(shift_vals)):.1f} m" if shift_vals else "N/A"
+    p95_shift = f"{float(np.percentile(shift_vals, 95)):.1f} m" if shift_vals else "N/A"
+    street_locked_n = sum(
+        1
+        for r in result.records
+        if any(tok in str(r.location_method or "").lower() for tok in ("network", "osm", "hmm", "rail"))
+    )
+    street_pct = (100.0 * street_locked_n / max(1, n_total)) if n_total else 0.0
+
     cards = [
         (
             "Sanitized Measurements",
@@ -234,20 +299,25 @@ def _build_kpi_section(result: MergeResult) -> str:
             f"Masked Sentinels: {diag.sentinel_zeros_masked}",
         ),
         (
-            "GNSS Anchor Filtering",
+            "Raw GPS Sanitization",
             f"{diag.clean_positions_used}",
-            f"Raw GNSS: {diag.total_positions_raw} | Multipath Spikes: {diag.multipath_outliers_flagged} | "
-            f"Dwell Clusters: {diag.dwell_clusters_found}",
+            f"Raw GNSS: {diag.total_positions_raw} | Multipath Spikes Peeled: {diag.multipath_outliers_flagged} | "
+            f"Stay Hubs: {diag.dwell_clusters_found}",
         ),
         (
             "Trajectory Resolution",
             f"{diag.resolved_count} / {n_total}",
-            f"Transit Interpolated: {diag.interpolated_count} | Unresolved Gaps: {diag.unresolved_count}",
+            f"Transit Reconstructed: {diag.interpolated_count} | Street-Locked: {street_locked_n} ({street_pct:.1f}%)",
         ),
         (
             "Positional Accuracy & Confidence",
             med_r95,
             f"Median R95 (P95: {p95_r95}) | Mean Confidence: {mean_conf} | Route: {total_len_km:.2f} km",
+        ),
+        (
+            "GNSS Scientific Refinement Shift",
+            med_shift,
+            f"Median Shift vs Raw GPS (P95: {p95_shift}) | Unresolved Gaps: {diag.unresolved_count}",
         ),
     ]
     items = []
@@ -261,7 +331,7 @@ def _build_kpi_section(result: MergeResult) -> str:
         )
     return (
         '<section class="section">'
-        "<h2>1. Data Sanitization &amp; Trajectory Reconstruction Summary</h2>"
+        "<h2>1. Data Sanitization &amp; GNSS Scientific Refinement Summary</h2>"
         f'<div class="kpi-grid">{"".join(items)}</div>'
         "</section>"
     )
@@ -290,7 +360,9 @@ def _build_inline_charts_section(
     chart_specs.append(
         ("uncertainty_gaps", "", "Empirically calibrated 95% error radius R95(t), GNSS gap dt(t) & confidence")
     )
-    chart_specs.append(("kinematics", "", "Reconstructed speed profile, movement modes & multipath spike audit"))
+    chart_specs.append(
+        ("kinematics", "", "Reconstructed speed profile, 4 kinematic speed zones & multipath spike audit")
+    )
     if num_fields:
         chart_specs.append(
             ("regime_distribution", num_fields[0], f"Stratified KDE violin/IQR distribution for {num_fields[0]}")
@@ -391,7 +463,7 @@ def _build_pollutant_table_section(result: MergeResult) -> str:
     return (
         '<section class="section">'
         "<h2>3. Per-Pollutant Unclamped Statistics &amp; WHO 2021 24-h Reference Comparison</h2>"
-        "<p style=\"font-size: 0.9em; color: #475569; margin-top: -4px;\">"
+        '<p class="note-text">'
         "<i>Note:</i> WHO 2021 PM<sub>2.5</sub>, PM<sub>10</sub>, and NO<sub>2</sub> benchmarks represent "
         "24-hour mean guidelines. For high-cadence mobile observations, <b>Obs. &gt; 24-h Ref.</b> indicates "
         "short-term microenvironment exposure peaks above the 24-hour reference level rather than regulatory "
@@ -416,7 +488,7 @@ def _dict_table(title: str, col_label: str, counts: dict[str, int], total: int) 
     for k, v in sorted(counts.items(), key=lambda kv: (-int(kv[1]), str(kv[0]))):
         pct = 100.0 * int(v) / denom
         rows.append(
-            f"<tr><td>{_esc(k)}</td>"
+            f"<tr><td>{_esc(_humanize_report_token(k))}</td>"
             f'<td class="num">{int(v)}</td>'
             f'<td class="num">{pct:.1f}%</td></tr>'
         )
@@ -425,6 +497,76 @@ def _dict_table(title: str, col_label: str, counts: dict[str, int], total: int) 
         f"<table><thead><tr><th>{_esc(col_label)}</th>"
         "<th class=\"num\">Count</th><th class=\"num\">Share</th></tr></thead>"
         f"<tbody>{''.join(rows)}</tbody></table></div>"
+    )
+
+
+def _build_stay_hub_schedule_html(result: MergeResult) -> str:
+    """Build pure-Python stationary Stay-Hub (STAY 1..N) microenvironment schedule table."""
+    recs = _sorted_records(result)
+    dwell_groups: dict[int, list[object]] = {}
+    for rec in recs:
+        if rec.dwell_cluster_id is not None and rec.latitude is not None and rec.longitude is not None:
+            cid = int(rec.dwell_cluster_id)
+            dwell_groups.setdefault(cid, []).append(rec)
+    if not dwell_groups:
+        return ""
+
+    num_fields = _resolve_numeric_fields(result)
+    primary_col = num_fields[0] if num_fields else ""
+    ordered_hubs = sorted(
+        dwell_groups.values(),
+        key=lambda grp: float(grp[0].timestamp),  # type: ignore[attr-defined]
+    )
+    rows_html: list[str] = []
+    for idx, grp in enumerate(ordered_hubs[:16], start=1):
+        if len(grp) < 3:
+            continue
+        t0 = float(grp[0].timestamp)  # type: ignore[attr-defined]
+        t1 = float(grp[-1].timestamp)  # type: ignore[attr-defined]
+        dur_min = max(0.1, (t1 - t0) / 60.0)
+        lat_m = float(np.mean([float(r.latitude) for r in grp]))  # type: ignore[attr-defined]
+        lon_m = float(np.mean([float(r.longitude) for r in grp]))  # type: ignore[attr-defined]
+        conf_m = float(np.mean([float(r.confidence_score) for r in grp]))  # type: ignore[attr-defined]
+        try:
+            s0 = datetime.fromtimestamp(t0, tz=timezone.utc).strftime("%H:%M UTC")
+            s1 = datetime.fromtimestamp(t1, tz=timezone.utc).strftime("%H:%M UTC")
+            win_txt = f"{s0}–{s1}"
+        except (OSError, OverflowError, ValueError):
+            win_txt = f"{dur_min:.1f} min"
+        p_vals = (
+            [
+                v
+                for r in grp
+                for v in [_extract_numeric_value(r, primary_col)]  # type: ignore[arg-type]
+                if v is not None
+            ]
+            if primary_col
+            else []
+        )
+        exp_txt = _fmt_num(float(np.mean(p_vals))) if p_vals else "—"
+        rows_html.append(
+            "<tr>"
+            f"<td><strong>STAY {idx}</strong></td>"
+            f"<td>{_esc(win_txt)}</td>"
+            f'<td class="num">{dur_min:.1f} min</td>'
+            f'<td class="num">{len(grp)}</td>'
+            f'<td class="num">{lat_m:.5f}, {lon_m:.5f}</td>'
+            f'<td class="num">{conf_m:.0f}%</td>'
+            f'<td class="num">{_esc(exp_txt)}</td>'
+            "</tr>"
+        )
+    if not rows_html:
+        return ""
+    exp_hdr = f"Mean {_esc(primary_col)}" if primary_col else "Mean Exposure"
+    return (
+        '<section class="section">'
+        "<h2>4B. Stationary Stay-Hub Microenvironment Schedule</h2>"
+        "<table><thead><tr>"
+        "<th>Hub Code</th><th>UTC Window</th><th class=\"num\">Duration</th>"
+        "<th class=\"num\">Samples</th><th class=\"num\">Centroid (Lat, Lon)</th>"
+        f"<th class=\"num\">Mean Confidence</th><th class=\"num\">{exp_hdr}</th>"
+        f"</tr></thead><tbody>{''.join(rows_html)}</tbody></table>"
+        "</section>"
     )
 
 
@@ -448,7 +590,9 @@ def _build_regimes_and_conformal_section(result: MergeResult) -> str:
     for m_key, q_val in sorted(diag.conformal_q95_by_mode.items()):
         fv = _finite_opt(q_val)
         q_txt = f"{fv:.3f}" if fv is not None else "N/A"
-        q95_rows.append(f"<tr><td>{_esc(m_key)}</td><td class=\"num\">{q_txt}</td></tr>")
+        q95_rows.append(
+            f"<tr><td>{_esc(_humanize_report_token(m_key))}</td><td class=\"num\">{q_txt}</td></tr>"
+        )
     q95_html = (
         "<div><h3>Conformal 95% Quantile Multipliers</h3>"
         "<table><thead><tr><th>Movement Mode</th><th class=\"num\">q95 Factor</th></tr></thead>"
@@ -459,10 +603,10 @@ def _build_regimes_and_conformal_section(result: MergeResult) -> str:
 
     return (
         '<section class="section">'
-        "<h2>4. Space-Time Prism Regimes, Methods &amp; Conformal Calibration</h2>"
+        "<h2>4. Space-Time Prism Regimes, Scientific Refinement Methods &amp; Conformal Calibration</h2>"
         '<div class="two-col">'
         f"{_dict_table('Space-Time Regimes', 'Regime', reg_map, total)}"
-        f"{_dict_table('Reconstruction Methods', 'Method', meth_map, total)}"
+        f"{_dict_table('Active Scientific Refinement Methods', 'Method', meth_map, total)}"
         f"{_dict_table('Kinematic Movement Modes', 'Mode', mode_map, total)}"
         f"{q95_html}"
         "</div></section>"
@@ -481,7 +625,7 @@ def _build_cv_section(cv_report: Optional[ValidationReport]) -> str:
     for met in cv_report.metrics:
         rows.append(
             "<tr>"
-            f"<td><strong>{_esc(met.method)}</strong></td>"
+            f"<td><strong>{_esc(_humanize_report_token(met.method))}</strong></td>"
             f"<td>{_esc(met.holdout_mode)}</td>"
             f'<td class="num">{int(met.n_evaluated)}</td>'
             f'<td class="num">{_fmt_cv_cell(met.median_error_m)}</td>'
@@ -494,7 +638,7 @@ def _build_cv_section(cv_report: Optional[ValidationReport]) -> str:
             "</tr>"
         )
     summary_line = (
-        f"<p><strong>Best Method:</strong> {_esc(cv_report.best_method)} "
+        f"<p><strong>Best Method:</strong> {_esc(_humanize_report_token(cv_report.best_method))} "
         f"| <strong>Best Median Error:</strong> {_fmt_metric_m(cv_report.best_median_error_m)} "
         f"(Legacy: {_fmt_metric_m(cv_report.legacy_median_error_m)}) "
         f"| <strong>Best RMSE:</strong> {_fmt_metric_m(cv_report.best_rmse_m)} "
@@ -537,6 +681,22 @@ def _build_provenance_section(result: MergeResult, theme_obj: ChartTheme) -> str
     if not msg_items:
         msg_items.append("<li>Deterministic reconstruction completed with zero warnings.</li>")
 
+    bibtex_txt = (
+        "@software{chaharbakhsh_2026_bch_gnss_refiner,\n"
+        "  author  = {Chaharbakhsh, Behzad},\n"
+        "  title   = {BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)},\n"
+        "  version = {1.2.0},\n"
+        "  year    = {2026},\n"
+        "  note    = {Official QGIS Plugin #7223; ORCID: 0009-0001-7334-3069; "
+        "github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR}\n"
+        "}"
+    )
+    apa_txt = (
+        "Chaharbakhsh, B. (2026). BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
+        "(Version 1.2.0) [QGIS Plugin #7223]. ORCID: 0009-0001-7334-3069. "
+        "Repository: github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"
+    )
+
     return (
         '<section class="section">'
         "<h2>6. Provenance Manifest &amp; Sanitization Audit Log</h2>"
@@ -544,6 +704,21 @@ def _build_provenance_section(result: MergeResult, theme_obj: ChartTheme) -> str
         f"<strong>Reconstructed Trajectory Segments:</strong> {len(result.segments)} | "
         f"<strong>Report Theme:</strong> {_esc(theme_obj.name)}</p>"
         f'<ul class="audit-list">{"".join(msg_items)}</ul>'
+        "</section>"
+        '<section class="section">'
+        "<h2>7. Academic Attribution, Author ORCID &amp; Software Citation</h2>"
+        "<p><strong>Author:</strong> Behzad Chaharbakhsh &bull; "
+        "<strong>ORCID iD:</strong> <code>0009-0001-7334-3069</code> (orcid.org/0009-0001-7334-3069) &bull; "
+        "<strong>Official QGIS Repository:</strong> Plugin #7223</p>"
+        '<p class="note-text">'
+        "Author status: M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, "
+        "Politecnico di Torino (Turin, Italy). Independent open-source research software developed in a "
+        "personal capacity; not affiliated with, endorsed by, or sponsored by Politecnico di Torino or Plume Labs."
+        "</p>"
+        '<div class="two-col">'
+        f'<div><strong>BibTeX Citation (click to select):</strong><pre class="cite-box">{_esc(bibtex_txt)}</pre></div>'
+        f'<div><strong>APA 7th Citation (click to select):</strong><pre class="cite-box">{_esc(apa_txt)}</pre></div>'
+        "</div>"
         "</section>"
     )
 
@@ -553,6 +728,7 @@ def generate_html_report(
     output_path: str | Path,
     cv_report: Optional[ValidationReport] = None,
     theme: str = "Scientific",
+    dataset_name: str = "",
 ) -> Path:
     """Write a self-contained UTF-8 HTML5 diagnostic & provenance report and return Path."""
     if result is None:
@@ -568,6 +744,8 @@ def generate_html_report(
         if result.diagnostics.detected_projected_epsg is not None
         else "WGS84 + Metric ENU"
     )
+    ds_clean = str(dataset_name or "").strip()
+    ds_badge = f'          <span class="badge">Dataset: {_esc(ds_clean)}</span>\n' if ds_clean else ""
 
     doc = (
         "<!DOCTYPE html>\n"
@@ -575,7 +753,7 @@ def generate_html_report(
         "<head>\n"
         '  <meta charset="utf-8">\n'
         '  <meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        "  <title>Environmental Trajectory Reconstruction &amp; Exposure Report — BCH</title>\n"
+        "  <title>BCH Wearable &amp; Mobile Sensor GPS/GNSS Scientific Refiner (EDI) — Scientific Report</title>\n"
         f"  <style>{_build_embedded_css(theme_obj)}</style>\n"
         "</head>\n"
         "<body>\n"
@@ -583,10 +761,14 @@ def generate_html_report(
         '    <header class="masthead">\n'
         f"      <div>{logo_svg}</div>\n"
         "      <div>\n"
-        "        <h1>Environmental Trajectory Reconstruction &amp; Exposure Report</h1>\n"
+        "        <h1>BCH Wearable &amp; Mobile Sensor GPS/GNSS Scientific Refiner (EDI)</h1>\n"
+        '        <div class="sub-brand">Scientific Trajectory Reconstruction, Street-Locking '
+        "&amp; Environmental Exposure Report (v1.2.0)</div>\n"
         '        <div class="meta">\n'
+        f"{ds_badge}"
         f'          <span class="badge">Theme: {_esc(theme_obj.name)}</span>\n'
         f'          <span class="badge">{_esc(epsg_badge)}</span>\n'
+        '          <span class="badge">ORCID: 0009-0001-7334-3069</span>\n'
         f"          <span>{_esc(utc_span)}</span>\n"
         "        </div>\n"
         "      </div>\n"
@@ -595,11 +777,12 @@ def generate_html_report(
         f"    {_build_inline_charts_section(result, cv_report, theme_obj.name)}\n"
         f"    {_build_pollutant_table_section(result)}\n"
         f"    {_build_regimes_and_conformal_section(result)}\n"
+        f"    {_build_stay_hub_schedule_html(result)}\n"
         f"    {_build_cv_section(cv_report)}\n"
         f"    {_build_provenance_section(result, theme_obj)}\n"
         '    <footer class="report-footer">\n'
-        "      Generated offline by Environmental Data Interpolator by BCH (Behzad Chaharbakhsh) "
-        "&bull; Licensed under GPL-3.0-or-later\n"
+        "      Generated offline by BCH Wearable &amp; Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
+        "(Behzad Chaharbakhsh &bull; ORCID: 0009-0001-7334-3069) &bull; Licensed under GPL-3.0-or-later\n"
         "    </footer>\n"
         "  </div>\n"
         "</body>\n"

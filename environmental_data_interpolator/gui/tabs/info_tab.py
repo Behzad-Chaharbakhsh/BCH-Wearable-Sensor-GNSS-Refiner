@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Behzad Chaharbakhsh
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tab 5 ('Info'): Author identity, scientific overview, citation request & GPL-3.0-or-later."""
+"""Tab 5 ('Info'): Author identity, ORCID, academic BibTeX/APA citation & GPL-3.0-or-later."""
 
 from __future__ import annotations
 
@@ -9,16 +9,22 @@ from typing import TYPE_CHECKING, Optional
 
 from qgis.PyQt.QtCore import QEvent
 from qgis.PyQt.QtWidgets import (
+    QApplication,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
 from ..widgets.branding import (
+    AUTHOR_ORCID_ID,
+    AUTHOR_ORCID_URL,
+    OFFICIAL_QGIS_PLUGIN_URL,
     OWNER_GITHUB_URL,
+    PLUGIN_DISPLAY_NAME,
     PLUGIN_GITHUB_URL,
     ClickableImageLabel,
     resolve_panel_theme,
@@ -26,6 +32,24 @@ from ..widgets.branding import (
 
 if TYPE_CHECKING:
     from ..dock_widget import EnvDataInterpolatorDock
+
+ACADEMIC_APA_CITATION = (
+    f"Chaharbakhsh, B. (2026). {PLUGIN_DISPLAY_NAME} (Version 1.2.0) [Computer software]. "
+    f"Official QGIS Plugin Repository (#7223). {OFFICIAL_QGIS_PLUGIN_URL} "
+    f"(ORCID: {AUTHOR_ORCID_URL})"
+)
+
+ACADEMIC_BIBTEX_CITATION = (
+    "@software{chaharbakhsh_2026_bch_gnss_refiner,\n"
+    "  author       = {Chaharbakhsh, Behzad},\n"
+    f"  title        = {{{PLUGIN_DISPLAY_NAME}}},\n"
+    "  year         = {2026},\n"
+    "  version      = {1.2.0},\n"
+    "  publisher    = {Official QGIS Plugin Repository (Plugin \\#7223)},\n"
+    f"  url          = {{{OFFICIAL_QGIS_PLUGIN_URL}}},\n"
+    f"  note         = {{GitHub: {PLUGIN_GITHUB_URL} ; Author ORCID: {AUTHOR_ORCID_URL}}}\n"
+    "}"
+)
 
 
 def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
@@ -38,49 +62,52 @@ def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
     return f"""
 <div style="font-family: sans-serif; line-height: 1.55; color: {t['text']};">
   <h3 style="margin-top: 0; color: {t['h3']};">
-    Environmental Data Interpolator by BCH — v1.1.0
+    {PLUGIN_DISPLAY_NAME} &mdash; v1.2.0
   </h3>
   <p>
-    Smart, publication-grade spatio-temporal trajectory reconstruction, street-network map-matching,
-    uncertainty quantification, spatial cross-validation, and cartographic visualization for urban
-    mobile environmental sensor campaigns in QGIS 3.28+ (Qt5 &amp; Qt6 compatible, zero external
-    <code style="{c_style}">pip</code> packages required).
+    Publication-grade scientific GPS/GNSS trajectory refinement, multimodal sidewalk/lane/rail
+    map-matching, split conformal 95% uncertainty quantification, spatial holdout cross-validation,
+    and vector cartography for wearable and mobile environmental sensors in QGIS 3.28+
+    (Qt5 &amp; Qt6 compatible, zero external <code style="{c_style}">pip</code> packages required).
   </p>
 
-  <h4 style="color: {t['h4']};">What This Plugin Does For You</h4>
+  <h4 style="color: {t['h4']};">Core Scientific Capabilities</h4>
   <ul>
-    <li><b>Smart AutoPilot &amp; Data Cleaning:</b> Automatically loads Plume Labs Flow / Flow 2 and
-        generic air-quality CSVs alongside GPS tracks (CSV, KML/KMZ, GPX, GeoJSON), removes duplicate
-        timestamps, cleans sensor warm-up <code style="{c_style}">AQI = 0</code> errors, and filters
-        out noisy building-bounce GPS spikes.</li>
-    <li><b>Street-Smart Location Reconstruction:</b> Automatically downloads and caches OpenStreetMap
-        streets for your study area so missing locations between GPS points follow real streets
-        instead of cutting through buildings, and sets the regional metric CRS (such as
-        <code style="{c_style}">EPSG:32632</code> for Turin) so maps never look tilted or stretched.</li>
-    <li><b>Stationary Stay Hubs &amp; Clean Cartography:</b> Summarizes multi-hour indoor/desk stays
-        with clean callout badges (stay duration, sample count, average &amp; peak values) while
-        keeping 95% uncertainty ellipses available as an optional layer (hidden by default).</li>
-    <li><b>Charts, Cross-Validation &amp; Publication Exports:</b> Exports multi-layer GeoPackages,
-        high-DPI vector PDF/SVG/PNG maps, diagnostic charts, standalone HTML5 reports, and native
-        QGIS Processing Toolbox algorithms (<code style="{c_style}">env_data_interpolator</code>).</li>
+    <li><b>GNSS Multipath &amp; Cellular Spike Peeling:</b> Eliminates urban-canyon building bounces,
+        lookup-table cell-tower latches, and warm-up <code style="{c_style}">AQI = 0</code> sentinel rows
+        while preserving raw vs. refined coordinates and geodesic displacement
+        (<code style="{c_style}">refinement_shift_m</code>).</li>
+    <li><b>Multimodal Street, Sidewalk &amp; Rail Map-Matching:</b> Automatically downloads and caches
+        OpenStreetMap corridors, routing pedestrians onto sidewalks, cyclists/vehicles onto directional
+        traffic lanes (global RHT/LHT), and rapid transit onto rail/metro corridors.</li>
+    <li><b>Huber M-Estimator Stay Hubs &amp; Conformal Uncertainty:</b> Summarizes stationary microenvironments
+        with compact <code style="{c_style}">STAY 1..N</code> badges, calibrated spatial confidence scores,
+        and finite-sample 95% error ellipses.</li>
+    <li><b>Self-Contained GeoPackage Projects &amp; Vector Publications:</b> Embeds full openable QGIS Projects
+        directly inside <code style="{c_style}">.gpkg</code> files alongside clipped vector SVG/PDF/PNG map suites,
+        diagnostic charts, standalone HTML5 scientific reports, and QGIS Processing algorithms
+        (<code style="{c_style}">env_data_interpolator</code>).</li>
   </ul>
 
-  <h4 style="color: {t['h4']};">Academic Citation &amp; Official QGIS Repository</h4>
+  <h4 style="color: {t['h4']};">How to Cite This Software (Academic Standard)</h4>
   <p>
-    Behzad Chaharbakhsh. <i>Environmental Data Interpolator by BCH</i>. Version 1.1.0. 2026.
-    Official QGIS Plugin <a style="{a_style}"
-    href="https://plugins.qgis.org/plugins/environmental_data_interpolator/">#7223</a> &middot;
+    <b>APA / Harvard:</b><br/>
+    Chaharbakhsh, B. (2026). <i>{PLUGIN_DISPLAY_NAME}</i> (Version 1.2.0) [Computer software].
+    Official QGIS Plugin <a style="{a_style}" href="{OFFICIAL_QGIS_PLUGIN_URL}">#7223</a> &middot;
+    ORCID: <a style="{a_style}" href="{AUTHOR_ORCID_URL}">{AUTHOR_ORCID_ID}</a> &middot;
     GitHub: <a style="{a_style}" href="{PLUGIN_GITHUB_URL}">{PLUGIN_GITHUB_URL}</a>.
     <br/>
-    <span style="color: {t['muted']};"><i>Machine-readable metadata is bundled in
-    <code style="{c_style}">CITATION.cff</code>. Citation is a request and is not an additional
-    condition of the GNU GPL.</i></span>
+    <span style="color: {t['muted']};"><i>Machine-readable citation metadata (CFF 1.2.0) is bundled in
+    <code style="{c_style}">CITATION.cff</code> (Zenodo DOI-ready). Use the buttons above to copy
+    formatted BibTeX or APA citations directly to your clipboard. Citation is a scientific courtesy
+    request and is not an additional condition of the GNU GPL.</i></span>
   </p>
 
   <h4 style="color: {t['h4']};">Institutional Disclaimer &amp; License</h4>
   <p>
-    This is an independent open-source software project developed solely by Behzad Chaharbakhsh
-    in a personal capacity, without institutional affiliation, sponsorship, or endorsement.
+    Developed independently by Behzad Chaharbakhsh (M.Sc. Student in Territorial, Urban,
+    Environmental and Landscape Planning at Politecnico di Torino) in a personal capacity,
+    without institutional sponsorship, representation, or endorsement.
     Licensed under the <b>GNU General Public License v3.0 or later
     (<code style="{c_style}">GPL-3.0-or-later</code>)</b>; see bundled
     <code style="{c_style}">LICENSE</code> for complete terms.
@@ -90,7 +117,7 @@ def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
 
 
 class InfoTab(QWidget):
-    """Modular Info tab presenting author credentials, methodology overview, and license."""
+    """Modular Info tab presenting author ORCID credentials, one-click BibTeX/APA citation, and license."""
 
     def __init__(
         self,
@@ -104,8 +131,11 @@ class InfoTab(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
-        author_group = QGroupBox("Developer && Contact", self)
-        a_row = QHBoxLayout(author_group)
+        author_group = QGroupBox("Author, ORCID && Academic Citation", self)
+        a_col = QVBoxLayout(author_group)
+        a_col.setSpacing(8)
+
+        a_row = QHBoxLayout()
         a_row.setSpacing(14)
 
         svg_path = Path(self.dock.plugin_dir) / "assets" / "bch_icon.svg"
@@ -121,6 +151,23 @@ class InfoTab(QWidget):
         self.bio_label.setWordWrap(True)
         self.bio_label.setOpenExternalLinks(True)
         a_row.addWidget(self.bio_label, 1)
+        a_col.addLayout(a_row)
+
+        cite_btns = QHBoxLayout()
+        self.copy_bibtex_button = QPushButton("Copy BibTeX Citation", author_group)
+        self.copy_apa_button = QPushButton("Copy APA Citation", author_group)
+        self.copy_bibtex_button.setToolTip("Copy standard LaTeX/BibTeX @software entry (with ORCID) to clipboard.")
+        self.copy_apa_button.setToolTip("Copy standard APA 7th edition software citation (with ORCID) to clipboard.")
+        self.copy_bibtex_button.clicked.connect(self.copy_bibtex_citation)
+        self.copy_apa_button.clicked.connect(self.copy_apa_citation)
+        cite_btns.addWidget(self.copy_bibtex_button)
+        cite_btns.addWidget(self.copy_apa_button)
+        a_col.addLayout(cite_btns)
+
+        self.cite_feedback_label = QLabel("", author_group)
+        self.cite_feedback_label.setVisible(False)
+        a_col.addWidget(self.cite_feedback_label)
+
         layout.addWidget(author_group)
 
         self.about_browser = QTextBrowser(self)
@@ -129,14 +176,47 @@ class InfoTab(QWidget):
         layout.addWidget(self.about_browser, 1)
         self.refresh_theme_styles()
 
+    def copy_bibtex_citation(self) -> str:
+        """Copy BibTeX citation entry to system clipboard and return the text."""
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(ACADEMIC_BIBTEX_CITATION)
+        win_t = resolve_panel_theme(self, use_base_role=False)
+        self.cite_feedback_label.setText(
+            f"<small style='color:{win_t['hint_accent']};'>"
+            "&#10003; Copied BibTeX citation (with ORCID) to clipboard.</small>"
+        )
+        self.cite_feedback_label.setVisible(True)
+        return ACADEMIC_BIBTEX_CITATION
+
+    def copy_apa_citation(self) -> str:
+        """Copy APA 7th edition software citation to system clipboard and return the text."""
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(ACADEMIC_APA_CITATION)
+        win_t = resolve_panel_theme(self, use_base_role=False)
+        self.cite_feedback_label.setText(
+            f"<small style='color:{win_t['hint_accent']};'>"
+            "&#10003; Copied APA citation (with ORCID) to clipboard.</small>"
+        )
+        self.cite_feedback_label.setVisible(True)
+        return ACADEMIC_APA_CITATION
+
     def refresh_theme_styles(self) -> None:
         """Re-render InfoTab HTML using high-contrast colors matching the active QGIS theme."""
         win_t = resolve_panel_theme(self, use_base_role=False)
         link_col = "#60a5fa" if win_t["hint_accent"] == "#5eead4" else "#1d4ed8"
+        orcid_badge = (
+            "<span style='background-color:#a6ce39; color:#0f172a; font-weight:bold; "
+            "padding:1px 5px; border-radius:3px; font-size:8pt;'>iD</span>"
+        )
         self.bio_label.setText(
             f"<span style='color:{win_t['hint_fg']};'>"
             "<b>Behzad Chaharbakhsh</b><br/>"
-            "Independent Researcher &amp; Geospatial Software Developer<br/>"
+            "M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, "
+            "Politecnico di Torino<br/>"
+            f"{orcid_badge} ORCID: <a style='color:{link_col};' href='{AUTHOR_ORCID_URL}'>"
+            f"{AUTHOR_ORCID_ID}</a><br/>"
             f"Email: <a style='color:{link_col};' href='mailto:b.chaharbakhsh@studenti.polito.it'>"
             "b.chaharbakhsh@studenti.polito.it</a> &nbsp;|&nbsp; "
             f"GitHub: <a style='color:{link_col};' href='{OWNER_GITHUB_URL}'>"

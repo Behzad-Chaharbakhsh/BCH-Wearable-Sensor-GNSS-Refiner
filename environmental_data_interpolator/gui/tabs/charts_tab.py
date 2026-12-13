@@ -65,12 +65,11 @@ _CHART_HINTS: dict[str, str] = {
 
 
 def _pick_preferred_chart_field(numeric_fields: Sequence[str]) -> str:
-    for col in numeric_fields:
-        low = col.lower()
-        if "aqi" not in low and any(
-            k in low for k in ("pm 2.5", "pm2.5", "no2", "pm 10", "pm10", "voc", "pm 1")
-        ):
-            return col
+    for kw in ("pm 2.5", "pm2.5", "pm2,5", "no2", "pm 10", "pm10", "voc", "pm 1"):
+        for col in numeric_fields:
+            low = col.lower()
+            if "aqi" not in low and kw in low:
+                return col
     return numeric_fields[0] if numeric_fields else ""
 
 
@@ -138,7 +137,7 @@ class ChartsTab(QWidget):
         self.chart_watermark_check = QCheckBox("Footer:", exp_group)
         self.chart_watermark_check.setChecked(True)
         self.chart_watermark_text_edit = QLineEdit("Behzad Chaharbakhsh", exp_group)
-        self.chart_watermark_plume_check = QCheckBox("BCH && Flow 2 badge", exp_group)
+        self.chart_watermark_plume_check = QCheckBox("BCH && EDI Refiner badge", exp_group)
         self.chart_watermark_plume_check.setChecked(True)
         wm_row.addWidget(self.chart_watermark_check, 0)
         wm_row.addWidget(self.chart_watermark_text_edit, 1)
@@ -256,7 +255,7 @@ class ChartsTab(QWidget):
             return ""
         base = self.chart_watermark_text_edit.text().strip()
         if self.chart_watermark_plume_check.isChecked() and base:
-            return f"{base} • Flow 2 Sensor Analytics"
+            return f"{base} • BCH GPS/GNSS Scientific Refiner (EDI)"
         return base
 
     def refresh_chart(self) -> None:
@@ -294,10 +293,10 @@ class ChartsTab(QWidget):
             self.dock._notify_warning("Run Merge before exporting charts.")
             return None
         kind = self.selected_chart_kind()
+        fld = self.chart_field_combo.currentText().strip()
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / f"chart_{kind}.{fmt}"
-            )
+            tag = f"chart_{kind}_{fld}" if (kind in _SINGLE_POLLUTANT_KINDS and fld) else f"chart_{kind}"
+            default_p = self.dock.suggested_export_path(tag, fmt)
             selected, _ = QFileDialog.getSaveFileName(
                 self,
                 f"Export Diagnostic Chart ({fmt.upper()})",
@@ -309,6 +308,8 @@ class ChartsTab(QWidget):
             checked = guard_gui_export_path(
                 self.dock, Path(selected), f"Chart ({fmt.upper()})", explicit=False
             )
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return None
 
@@ -316,7 +317,7 @@ class ChartsTab(QWidget):
             result=self.dock.merge_result,
             output_path=checked,
             kind=kind,
-            field_name=self.chart_field_combo.currentText().strip(),
+            field_name=fld,
             theme=self.chart_style_combo.currentText().strip() or "Scientific",
             fmt=fmt,
             dpi=300,
@@ -366,9 +367,7 @@ class ChartsTab(QWidget):
             self.dock._notify_warning("Run Merge before exporting all charts.")
             return 0
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / "all_diagnostic_charts.zip"
-            )
+            default_p = self.dock.suggested_export_path("all_diagnostic_charts", "zip")
             selected, _ = QFileDialog.getSaveFileName(
                 self, "Export All Diagnostic Charts ZIP", default_p, "ZIP archive (*.zip)"
             )
@@ -377,6 +376,8 @@ class ChartsTab(QWidget):
             checked = guard_gui_export_path(
                 self.dock, Path(selected), "Charts ZIP", explicit=False
             )
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return 0
         return self.export_all_charts_zip_to_path(checked)
@@ -394,17 +395,17 @@ class ChartsTab(QWidget):
             self.dock._notify_warning("Run Merge before exporting the HTML5 report.")
             return None
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / "trajectory_report.html"
-            )
+            default_p = self.dock.suggested_export_path("scientific_report", "html")
             selected, _ = QFileDialog.getSaveFileName(
-                self, "Export Standalone HTML5 Report", default_p, "HTML files (*.html *.htm)"
+                self, "Export Standalone HTML5 Scientific Report", default_p, "HTML files (*.html *.htm)"
             )
             if not selected:
                 return None
             checked = guard_gui_export_path(
                 self.dock, Path(selected), "HTML5 Report", explicit=False
             )
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return None
         return generate_html_report(
@@ -412,6 +413,7 @@ class ChartsTab(QWidget):
             output_path=checked,
             cv_report=self.dock.cv_report,
             theme=self.chart_style_combo.currentText().strip() or "Scientific",
+            dataset_name=self.dock.active_dataset_stem(),
         )
 
     def restore_settings(self, s: object, p: str) -> None:

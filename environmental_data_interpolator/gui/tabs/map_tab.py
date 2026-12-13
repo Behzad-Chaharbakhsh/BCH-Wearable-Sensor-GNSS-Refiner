@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import tempfile
 from typing import TYPE_CHECKING, Optional
@@ -42,7 +43,7 @@ from ...cartography.print_layout import (
     export_all_field_maps_zip,
 )
 from ...core.tasks import guard_gui_export_path, safe_qsettings_bool, safe_qsettings_str
-from ..widgets.branding import BrandedProgressBar
+from ..widgets.branding import BrandedProgressBar, PLUGIN_DISPLAY_NAME
 
 if TYPE_CHECKING:
     from ..dock_widget import EnvDataInterpolatorDock
@@ -132,7 +133,11 @@ class MapTab(QWidget):
             "Automatically add/activate basemap when building layers or exporting maps",
             bm_group,
         )
-        self.auto_add_basemap_check.setChecked(False)
+        is_interactive_desktop = (
+            os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+            and self._live_map_canvas() is not None
+        )
+        self.auto_add_basemap_check.setChecked(is_interactive_desktop)
 
         self.add_basemap_button = QPushButton("Add / Activate Basemap", bm_group)
         self.add_basemap_button.clicked.connect(
@@ -173,9 +178,10 @@ class MapTab(QWidget):
         p_form = QFormLayout(page_group)
         p_form.setSpacing(7)
 
-        self.map_title_edit = QLineEdit("Environmental Data Interpolator by BCH", page_group)
+        self.map_title_edit = QLineEdit(PLUGIN_DISPLAY_NAME, page_group)
         self.map_subtitle_edit = QLineEdit(
-            "Environmental observations from data acquired by Flow 2", page_group
+            "Scientifically refined mobile sensor trajectory & street-level exposure analytics",
+            page_group,
         )
 
         self.page_size_combo = QComboBox(page_group)
@@ -445,10 +451,10 @@ class MapTab(QWidget):
         if self.dock.merge_result is None or self.dock.layer_bundle is None:
             return None
 
+        field_name = self.dock.layers_panel.symbology_combo.currentText().strip()
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / f"publication_map.{fmt}"
-            )
+            map_tag = f"{field_name}_map" if field_name else "publication_map"
+            default_p = self.dock.suggested_export_path(map_tag, fmt)
             selected, _ = QFileDialog.getSaveFileName(
                 self,
                 f"Export Publication Map ({fmt.upper()})",
@@ -460,6 +466,8 @@ class MapTab(QWidget):
             out_path = guard_gui_export_path(
                 self.dock, Path(selected), f"Map ({fmt.upper()})", explicit=False
             )
+            if out_path is not None:
+                self.dock.remember_export_path(out_path)
         if out_path is None:
             return None
 
@@ -467,7 +475,6 @@ class MapTab(QWidget):
         self.map_export_progress_bar.setValue(25)
 
         project = QgsProject.instance()
-        field_name = self.dock.layers_panel.symbology_combo.currentText().strip()
         preset = _resolve_safe_basemap(self.basemap_combo.currentText())
         attr = BasemapManager.get_active_basemap_attribution(project) or _safe_basemap_attribution(
             preset
@@ -475,20 +482,17 @@ class MapTab(QWidget):
 
         with tempfile.TemporaryDirectory(dir=str(out_path.parent)) as tmp_dir:
             spark_path: Optional[Path] = None
-            if self.include_sparkline_check.isChecked() and self.dock.merge_result.numeric_fields:
+            if self.include_sparkline_check.isChecked():
+                from ...cartography.symbology import pick_default_target_field
+
                 spark_field = (
                     field_name
-                    if field_name in self.dock.merge_result.numeric_fields
-                    else self.dock.merge_result.numeric_fields[0]
+                    if field_name
+                    else pick_default_target_field(self.dock.merge_result, "")
                 )
-                svg_str = ChartEngine.render_chart_svg_string(
+                svg_str = ChartEngine.render_print_sparkline_svg_string(
                     result=self.dock.merge_result,
-                    kind="timeseries",
                     field_name=spark_field,
-                    theme="Scientific",
-                    cv_report=self.dock.cv_report,
-                    watermark_text="",
-                    include_logo=False,
                 )
                 spark_path = Path(tmp_dir) / "sparkline.svg"
                 spark_path.write_text(svg_str, encoding="utf-8")
@@ -528,7 +532,7 @@ class MapTab(QWidget):
         return self._export_single_map("svg", path)
 
     def export_all_maps_zip_to_path(self, zip_path: str | Path) -> int:
-        """Export publication maps for all numeric sensor fields into zip_path; returns int >= 0."""
+        """Export publication & diagnostic maps into zip_path; returns int >= 0."""
         checked = guard_gui_export_path(self.dock, Path(zip_path), "Maps ZIP", explicit=True)
         if checked is None or not self._ensure_map_export_ready():
             return 0
@@ -561,16 +565,17 @@ class MapTab(QWidget):
                 dpi=int(self.export_dpi_spin.value()),
                 cv_report=self.dock.cv_report,
                 attribution=attr,
+                include_sparkline=bool(self.include_sparkline_check.isChecked()),
             )
         )
         self.map_export_progress_bar.setValue(100)
         self.map_log_text.appendPlainText(
-            f"Exported {count} field maps into {checked.name}."
+            f"Exported {count} publication & diagnostic maps into {checked.name}."
         )
         return count
 
     def export_all_maps_zip(self, zip_path: Optional[str | Path] = None) -> int:
-        """Prompt for or write ZIP archive containing publication maps for all numeric fields."""
+        """Prompt for or write ZIP archive containing publication & diagnostic maps."""
         explicit = zip_path is not None and not isinstance(zip_path, bool)
         if explicit:
             checked = guard_gui_export_path(
@@ -582,17 +587,17 @@ class MapTab(QWidget):
             self.dock._notify_warning("Run Merge before exporting all field maps.")
             return 0
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / "all_field_maps.zip"
-            )
+            default_p = self.dock.suggested_export_path("all_maps_suite", "zip")
             selected, _ = QFileDialog.getSaveFileName(
-                self, "Export All Field Maps ZIP", default_p, "ZIP archive (*.zip)"
+                self, "Export All Pollutant & Diagnostic Maps ZIP", default_p, "ZIP archive (*.zip)"
             )
             if not selected:
                 return 0
             checked = guard_gui_export_path(
                 self.dock, Path(selected), "Maps ZIP", explicit=False
             )
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return 0
         return self.export_all_maps_zip_to_path(checked)
@@ -613,19 +618,20 @@ class MapTab(QWidget):
         self.set_project_crs_check.setChecked(
             safe_qsettings_bool(s.value(f"{p}/set_project_crs", True), True)  # type: ignore[attr-defined]
         )
-        self.map_title_edit.setText(
-            safe_qsettings_str(
-                s.value(f"{p}/map_title", "Environmental Data Interpolator by BCH"),  # type: ignore[attr-defined]
-                "Environmental Data Interpolator by BCH",
-            )
-        )
+        stored_title = safe_qsettings_str(
+            s.value(f"{p}/map_title", PLUGIN_DISPLAY_NAME),  # type: ignore[attr-defined]
+            PLUGIN_DISPLAY_NAME,
+        ).strip()
+        if stored_title in {"", "Environmental Data Interpolator by BCH"}:
+            stored_title = PLUGIN_DISPLAY_NAME
+        self.map_title_edit.setText(stored_title)
         self.map_subtitle_edit.setText(
             safe_qsettings_str(
                 s.value(  # type: ignore[attr-defined]
                     f"{p}/map_subtitle",
-                    "Environmental observations from data acquired by Flow 2",
+                    "Scientifically refined mobile sensor trajectory & street-level exposure analytics",
                 ),
-                "Environmental observations from data acquired by Flow 2",
+                "Scientifically refined mobile sensor trajectory & street-level exposure analytics",
             )
         )
         pg = safe_qsettings_str(s.value(f"{p}/page_size", "A4"), "A4")  # type: ignore[attr-defined]

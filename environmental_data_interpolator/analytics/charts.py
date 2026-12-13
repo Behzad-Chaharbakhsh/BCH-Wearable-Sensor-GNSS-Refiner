@@ -81,7 +81,8 @@ try:
     from matplotlib.backends.backend_pdf import FigureCanvasPdf
     from matplotlib.backends.backend_svg import FigureCanvasSVG
     from matplotlib.figure import Figure
-    from matplotlib.patches import Circle, FancyBboxPatch, Rectangle
+    from matplotlib.patches import Circle, FancyBboxPatch, PathPatch, Rectangle
+    from matplotlib.path import Path as MplPath
 
     MATPLOTLIB_AVAILABLE: bool = True
 except ImportError:
@@ -347,6 +348,11 @@ def _resolve_target_field(result: MergeResult, field_name: str) -> str:
     num_fields = _resolve_numeric_fields(result)
     req = field_name.strip() if isinstance(field_name, str) else ""
     if not req:
+        for kw in ("pm 2.5", "pm2.5", "pm2,5", "no2", "pm 10", "pm10", "voc", "pm 1"):
+            for col in num_fields:
+                low = col.lower()
+                if "aqi" not in low and kw in low:
+                    return col
         return num_fields[0] if num_fields else ""
     for col in num_fields:
         if col == req:
@@ -907,6 +913,114 @@ def _apply_mpl_time_ticks(ax, t0: float, t1: float, theme_obj: ChartTheme, show_
         ax.set_xticklabels([])
 
 
+def _draw_mpl_bch_logo_on_header(hdr_ax, fig: "Figure") -> float:
+    """Render an authentic 1:1 physical-square vector replica of assets/bch_icon.svg directly on hdr_ax."""
+    from matplotlib.transforms import Affine2D
+
+    fig_w = max(1.0, float(fig.get_figwidth()) if hasattr(fig, "get_figwidth") else 10.5)
+    fig_h = max(1.0, float(fig.get_figheight()) if hasattr(fig, "get_figheight") else 6.2)
+    logo_h_rel = 0.78
+    logo_w_rel = logo_h_rel * (0.095 * fig_h) / (0.95 * fig_w)
+    x0_rel = 0.011
+    y0_rel = 0.5 * (1.0 - logo_h_rel)
+    t_logo = (
+        Affine2D()
+        .scale(logo_w_rel / 256.0, -logo_h_rel / 256.0)
+        .translate(x0_rel, y0_rel + logo_h_rel)
+        + hdr_ax.transAxes
+    )
+
+    for patch in (
+        FancyBboxPatch(
+            (14.0, 14.0),
+            228.0,
+            228.0,
+            boxstyle="round,pad=0.0,rounding_size=48.0",
+            facecolor="#155e75",
+            edgecolor="#5eead4",
+            linewidth=1.1,
+        ),
+        FancyBboxPatch(
+            (18.0, 18.0),
+            126.0,
+            126.0,
+            boxstyle="round,pad=0.0,rounding_size=40.0",
+            facecolor="#0f766e",
+            edgecolor="none",
+            alpha=0.58,
+        ),
+        FancyBboxPatch(
+            (112.0, 112.0),
+            126.0,
+            126.0,
+            boxstyle="round,pad=0.0,rounding_size=40.0",
+            facecolor="#1d4ed8",
+            edgecolor="none",
+            alpha=0.45,
+        ),
+        FancyBboxPatch(
+            (26.0, 26.0),
+            204.0,
+            88.0,
+            boxstyle="round,pad=0.0,rounding_size=32.0",
+            facecolor="#ffffff",
+            edgecolor="none",
+            alpha=0.14,
+        ),
+        Circle(
+            (128.0, 128.0),
+            88.0,
+            facecolor="none",
+            edgecolor="#ffffff",
+            alpha=0.25,
+            linewidth=1.05,
+        ),
+        PathPatch(
+            MplPath(
+                [(64.0, 78.0), (128.0, 46.0), (192.0, 78.0)],
+                [MplPath.MOVETO, MplPath.CURVE3, MplPath.CURVE3],
+            ),
+            facecolor="none",
+            edgecolor="#5eead4",
+            alpha=0.82,
+            linewidth=1.35,
+            capstyle="round",
+        ),
+        Circle((64.0, 78.0), 5.8, facecolor="#ffffff", edgecolor="none"),
+        Circle((128.0, 62.0), 6.2, facecolor="#5eead4", edgecolor="none"),
+        Circle((192.0, 78.0), 5.8, facecolor="#ffffff", edgecolor="none"),
+    ):
+        patch.set_transform(t_logo)
+        patch.set_clip_on(False)
+        hdr_ax.add_patch(patch)
+
+    hdr_ax.text(
+        128.0,
+        135.0,
+        "BCH",
+        transform=t_logo,
+        ha="center",
+        va="center",
+        fontsize=8.0,
+        fontweight="bold",
+        color="#ffffff",
+        clip_on=False,
+    )
+    hdr_ax.text(
+        128.0,
+        186.0,
+        "ENV DATA",
+        transform=t_logo,
+        ha="center",
+        va="center",
+        fontsize=3.3,
+        fontweight="bold",
+        color="#dbeafe",
+        clip_on=False,
+    )
+    return x0_rel + logo_w_rel
+
+
 def _draw_mpl_header_and_footer(
     fig: "Figure",
     theme_obj: ChartTheme,
@@ -941,40 +1055,19 @@ def _draw_mpl_header_and_footer(
 
     text_x = 0.022
     if include_logo:
-        hdr_ax.add_patch(
-            FancyBboxPatch(
-                (0.012, 0.14),
-                0.048,
-                0.72,
-                boxstyle="round,pad=0.0,rounding_size=0.012",
-                facecolor="#0f766e",
-                edgecolor="#5eead4",
-                linewidth=1.1,
-            )
-        )
-        hdr_ax.plot([0.020, 0.036, 0.052], [0.68, 0.78, 0.68], color="#5eead4", linewidth=1.3)
-        hdr_ax.add_patch(Circle((0.036, 0.78), 0.004, color="#5eead4"))
-        hdr_ax.text(
-            0.036,
-            0.40,
-            "BCH",
-            ha="center",
-            va="center",
-            fontsize=8.5,
-            fontweight="bold",
-            color="#ffffff",
-        )
-        text_x = 0.072
+        logo_right_rel = _draw_mpl_bch_logo_on_header(hdr_ax, fig)
+        text_x = max(0.064, logo_right_rel + 0.012)
 
     fig_w = float(fig.get_figwidth()) if hasattr(fig, "get_figwidth") else 10.5
-    max_title_chars = max(48, int(fig_w * 7.2))
-    max_sub_chars = max(56, int(fig_w * 8.6))
+    max_title_chars = max(56, int(fig_w * 8.2))
+    max_sub_chars = max(132, int(fig_w * 15.2))
     clean_title = _clean_chart_label(title)
     if len(clean_title) > max_title_chars:
         clean_title = clean_title[: max_title_chars - 1].rstrip() + "…"
-    full_sub = f"Environmental Data Interpolator by BCH  |  {_clean_chart_label(subtitle)}"
+    full_sub = f"BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)  |  {_clean_chart_label(subtitle)}"
     if len(full_sub) > max_sub_chars:
         full_sub = full_sub[: max_sub_chars - 1].rstrip() + "…"
+    sub_fs = 7.6 if len(full_sub) <= 95 else 6.8
     hdr_ax.text(
         text_x,
         0.67,
@@ -991,7 +1084,7 @@ def _draw_mpl_header_and_footer(
         full_sub,
         ha="left",
         va="center",
-        fontsize=7.9,
+        fontsize=sub_fs,
         color="#e2e8f0",
     )
 
@@ -1023,7 +1116,7 @@ def _draw_mpl_header_and_footer(
         fontweight="bold",
         color=theme_obj.footer_text_color,
     )
-    right_note = "BCH Environmental Data Interpolator" if include_logo else ""
+    right_note = "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)" if include_logo else ""
     if right_note:
         ftr_ax.text(
             0.982,
@@ -1031,7 +1124,7 @@ def _draw_mpl_header_and_footer(
             right_note,
             ha="right",
             va="center",
-            fontsize=7.5,
+            fontsize=7.3,
             color=theme_obj.muted_text_color,
         )
     return 0.142, 0.845
@@ -1278,38 +1371,136 @@ def _mpl_kinematics(
 
     all_ts = [float(r.timestamp) for r in recs] + [s[0] for s in spikes]
     t0, t1 = _compute_time_bounds(all_ts)
+    span_t = max(1.0, t1 - t0)
     spd_runs, _ = _build_gap_aware_runs(recs, lambda r: r.speed_mps)
-    spd_vals = [pt[1] for run in spd_runs for pt in run] + [s[1] for s in spikes]
-    ylo, yhi = _compute_unclamped_ylim(spd_vals or [15.0], [18.5])
+    clean_spd_vals = [pt[1] for run in spd_runs for pt in run if math.isfinite(pt[1]) and pt[1] >= 0.0]
+    max_clean = max(clean_spd_vals) if clean_spd_vals else 6.0
+    if max_clean <= 30.0:
+        yhi = max(23.5, min(38.0, max_clean * 1.24))
+    else:
+        yhi = min(65.0, max_clean * 1.15)
     ylo = 0.0
 
+    is_dark = QColor(theme_obj.plot_bg).lightness() < 128
+    band_alpha = 0.22 if is_dark else 0.16
+    pill_bg = "#0f172a" if is_dark else "#ffffff"
     bands = [
-        (0.0, 2.2, theme_obj.mode_colors["walking"], "Walk/Dwell (<=2.2 m/s)"),
-        (2.2, 8.0, theme_obj.mode_colors["cycling"], "Cycling (2.2-8 m/s)"),
-        (8.0, 18.0, theme_obj.mode_colors["driving"], "Driving (8-18 m/s)"),
-        (18.0, max(25.0, yhi), theme_obj.mode_colors["rapid_transit"], "Rapid Transit (>18 m/s)"),
+        (0.0, 2.2, "#10b981", "1 · Walk / Stay (<=2.2 m/s)"),
+        (2.2, 8.0, "#f59e0b", "2 · Cycling (2.2–8.0 m/s)"),
+        (8.0, 18.0, "#3b82f6", "3 · Urban Driving (8–18 m/s)"),
+        (18.0, yhi, "#a855f7", "4 · Rail / Rapid Transit (>18 m/s)"),
     ]
-    for b_lo, b_hi, b_col, _ in bands:
-        if b_lo < yhi:
-            ax.axhspan(b_lo, min(b_hi, yhi), color=b_col, alpha=0.08)
+    pill_specs: list[tuple[float, str, str]] = []
+    min_pill_sep = max(1.0, 0.068 * yhi)
+    last_pill_y = -1e9
+    for b_lo, b_hi, b_col, b_lbl in bands:
+        if b_lo >= yhi:
+            continue
+        top_b = min(b_hi, yhi)
+        ax.axhspan(b_lo, top_b, color=b_col, alpha=band_alpha, zorder=1, label=b_lbl)
+        if b_lo > 0.0:
+            ax.axhline(
+                b_lo,
+                color=b_col,
+                linestyle=(0, (4.0, 2.5)),
+                linewidth=0.95,
+                alpha=0.78,
+                zorder=2,
+            )
+        raw_mid = 0.5 * (b_lo + min(top_b, yhi * 0.76)) if b_lo >= 18.0 else 0.5 * (b_lo + top_b)
+        pill_y = max(yhi * 0.035, raw_mid, last_pill_y + min_pill_sep)
+        pill_y = min(pill_y, yhi * 0.76)
+        last_pill_y = pill_y
+        pill_specs.append((pill_y, b_col, b_lbl))
+
+    for pill_y, b_col, b_lbl in pill_specs:
+        ax.text(
+            t0 + 0.988 * span_t,
+            pill_y,
+            b_lbl,
+            ha="right",
+            va="center",
+            fontsize=7.1,
+            fontweight="bold",
+            color=b_col if not is_dark else "#f8fafc",
+            bbox={
+                "boxstyle": "round,pad=0.20",
+                "facecolor": pill_bg,
+                "edgecolor": b_col,
+                "linewidth": 0.85,
+                "alpha": 0.94,
+            },
+            zorder=9,
+        )
 
     if spd_runs:
         sxs, sys_v, ssing = _runs_to_nan_arrays(spd_runs)
-        ax.plot(sxs, sys_v, color=theme_obj.primary_color, linewidth=1.6, label="Reconstructed Speed (m/s)")
+        line_col = "#38bdf8" if is_dark else theme_obj.primary_color
+        ax.plot(
+            sxs,
+            np.clip(sys_v, ylo, yhi * 0.985),
+            color=line_col,
+            linewidth=1.8,
+            zorder=5,
+            label="Reconstructed Speed (m/s)",
+        )
         if ssing:
-            ax.scatter([p[0] for p in ssing], [p[1] for p in ssing], s=24.0, color=theme_obj.primary_color)
+            ax.scatter(
+                [p[0] for p in ssing],
+                [min(yhi * 0.985, p[1]) for p in ssing],
+                s=26.0,
+                color=line_col,
+                zorder=5,
+            )
 
     if spikes:
-        ax.scatter(
-            [s[0] for s in spikes],
-            [s[1] for s in spikes],
-            s=36.0,
-            marker="x",
-            color=theme_obj.outlier_spike_color,
-            linewidths=1.5,
-            zorder=6,
-            label=f"Multipath Outliers (n={len(spikes)})",
-        )
+        in_spikes = [(st, sv) for st, sv in spikes if sv <= yhi * 0.94]
+        hi_spikes = [(st, sv) for st, sv in spikes if sv > yhi * 0.94]
+        if in_spikes:
+            ax.scatter(
+                [s[0] for s in in_spikes],
+                [s[1] for s in in_spikes],
+                s=40.0,
+                marker="x",
+                color=theme_obj.outlier_spike_color,
+                linewidths=1.6,
+                zorder=6,
+                label=f"Multipath Outliers (n={len(spikes)})",
+            )
+        if hi_spikes:
+            ceil_y = yhi * 0.95
+            ax.scatter(
+                [s[0] for s in hi_spikes],
+                [ceil_y for _ in hi_spikes],
+                s=46.0,
+                marker="^",
+                color=theme_obj.outlier_spike_color,
+                edgecolors="#ffffff",
+                linewidths=0.7,
+                zorder=7,
+                label=None if in_spikes else f"Clamped Spikes >{yhi:.0f} m/s (n={len(spikes)})",
+            )
+            max_st, max_sv = max(hi_spikes, key=lambda item: item[1])
+            ha_sp = "right" if (max_st - t0) > 0.65 * span_t else "left"
+            dx_sp = -0.012 * span_t if ha_sp == "right" else 0.012 * span_t
+            ax.text(
+                max_st + dx_sp,
+                yhi * 0.90,
+                f"Spike {max_sv:.1f} m/s (peeled)",
+                ha=ha_sp,
+                va="top",
+                fontsize=7.2,
+                fontweight="bold",
+                color=theme_obj.outlier_spike_color,
+                bbox={
+                    "boxstyle": "round,pad=0.16",
+                    "facecolor": pill_bg,
+                    "edgecolor": theme_obj.outlier_spike_color,
+                    "linewidth": 0.7,
+                    "alpha": 0.90,
+                },
+                zorder=7,
+            )
 
     ax.set_ylim(ylo, yhi)
     ax.set_ylabel("Speed (m/s)", color=theme_obj.text_color, fontsize=9.0)
@@ -1322,7 +1513,7 @@ def _mpl_kinematics(
     ax_kmh.set_ylim(ylo * 3.6, yhi * 3.6)
     ax_kmh.set_ylabel("Speed (km/h)", color=theme_obj.muted_text_color, fontsize=8.8)
 
-    _safe_mpl_legend(ax, theme_obj, loc="upper right", fontsize=8.0)
+    _safe_mpl_legend(ax, theme_obj, loc="upper right", ncol=2, fontsize=7.2)
 
 
 def _mpl_regime_distribution(
@@ -2110,7 +2301,7 @@ def _qt_header_and_footer(
     painter.drawText(
         QRectF(text_left, hdr_rect.top() + 40.0, hdr_rect.right() - text_left - 16.0, 24.0),
         int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-        f"Environmental Data Interpolator by BCH  |  {clean_sub}",
+        f"BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)  |  {clean_sub}",
     )
 
     wm_clean = _clean_chart_label(watermark_text).strip() if isinstance(watermark_text, str) else ""
@@ -2128,17 +2319,17 @@ def _qt_header_and_footer(
         wm_clean,
     )
     if include_logo:
-        painter.setFont(_qt_font(8.2))
+        painter.setFont(_qt_font(8.0))
         painter.setPen(_qcolor(theme_obj.muted_text_color))
         painter.drawText(
             QRectF(
-                ftr_rect.left() + ftr_rect.width() * 0.55,
+                ftr_rect.left() + ftr_rect.width() * 0.45,
                 ftr_rect.top(),
-                ftr_rect.width() * 0.43,
+                ftr_rect.width() * 0.53,
                 ftr_rect.height(),
             ),
             int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
-            "BCH Environmental Data Interpolator",
+            "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)",
         )
     return 108.0, _LOGICAL_H - 96.0
 
@@ -2335,20 +2526,58 @@ def _qt_kinematics(
     all_ts = [float(r.timestamp) for r in recs] + [s[0] for s in spikes]
     t0, t1 = _compute_time_bounds(all_ts)
     spd_runs, _ = _build_gap_aware_runs(recs, lambda r: r.speed_mps)
-    spd_vals = [pt[1] for run in spd_runs for pt in run] + [s[1] for s in spikes]
-    _, yhi = _compute_unclamped_ylim(spd_vals or [15.0], [18.5])
+    clean_spd_vals = [pt[1] for run in spd_runs for pt in run if math.isfinite(pt[1]) and pt[1] >= 0.0]
+    max_clean = max(clean_spd_vals) if clean_spd_vals else 6.0
+    yhi = max(23.5, min(38.0, max_clean * 1.24)) if max_clean <= 30.0 else min(65.0, max_clean * 1.15)
     box = _PlotBox(rect, t0, t1, 0.0, yhi)
     box.draw_frame_and_grid(painter, theme_obj)
+
+    is_dark = QColor(theme_obj.plot_bg).lightness() < 128
+    band_alpha = 0.22 if is_dark else 0.16
+    pill_bg = "#0f172a" if is_dark else "#ffffff"
+    bands = [
+        (0.0, 2.2, "#10b981", "1 · Walk / Stay (<=2.2 m/s)"),
+        (2.2, 8.0, "#f59e0b", "2 · Cycling (2.2–8.0 m/s)"),
+        (8.0, 18.0, "#3b82f6", "3 · Urban Driving (8–18 m/s)"),
+        (18.0, yhi, "#a855f7", "4 · Rail / Rapid Transit (>18 m/s)"),
+    ]
+    painter.save()
+    painter.setClipRect(rect)
+    for b_lo, b_hi, b_col, b_lbl in bands:
+        if b_lo >= yhi:
+            continue
+        top_b = min(b_hi, yhi)
+        y_top_px = box.sy(top_b)
+        y_bot_px = box.sy(b_lo)
+        painter.fillRect(
+            QRectF(rect.left(), y_top_px, rect.width(), max(1.0, y_bot_px - y_top_px)),
+            _qcolor(b_col, band_alpha),
+        )
+        if b_lo > 0.0:
+            painter.setPen(QPen(_qcolor(b_col, 0.78), 1.2, Qt.PenStyle.DashLine))
+            painter.drawLine(QPointF(rect.left(), y_bot_px), QPointF(rect.right(), y_bot_px))
+        mid_py = 0.5 * (y_top_px + y_bot_px)
+        pill_r = QRectF(rect.left() + 12.0, mid_py - 10.0, 218.0, 20.0)
+        painter.setPen(QPen(_qcolor(b_col), 1.0))
+        painter.setBrush(QBrush(_qcolor(pill_bg, 0.88)))
+        painter.drawRoundedRect(pill_r, 5.0, 5.0)
+        painter.setFont(_qt_font(7.6, bold=True))
+        painter.setPen(_qcolor("#f8fafc" if is_dark else b_col))
+        painter.drawText(pill_r, int(Qt.AlignmentFlag.AlignCenter), b_lbl)
+    painter.restore()
+
     box.draw_ylabel(painter, "Speed (m/s)", theme_obj.text_color)
     box.draw_time_xticks(painter, theme_obj)
-    box.draw_runs(painter, spd_runs, theme_obj.primary_color, width=2.1)
+    line_col = "#38bdf8" if is_dark else theme_obj.primary_color
+    clamped_runs = [[(pt_t, min(yhi * 0.985, pt_v)) for pt_t, pt_v in run] for run in spd_runs]
+    box.draw_runs(painter, clamped_runs, line_col, width=2.2)
 
     if spikes:
         painter.save()
         painter.setClipRect(rect)
         painter.setPen(QPen(_qcolor(theme_obj.outlier_spike_color), 2.0))
         for st, sv in spikes:
-            sx, sy = box.sx(st), box.sy(sv)
+            sx, sy = box.sx(st), box.sy(min(yhi * 0.95, sv))
             painter.drawLine(QPointF(sx - 4.0, sy - 4.0), QPointF(sx + 4.0, sy + 4.0))
             painter.drawLine(QPointF(sx - 4.0, sy + 4.0), QPointF(sx + 4.0, sy - 4.0))
         painter.restore()
@@ -3027,6 +3256,233 @@ class ChartEngine:
             watermark_text=watermark_text,
             include_logo=include_logo,
         )
+
+    @classmethod
+    def render_print_sparkline_svg_string(
+        cls,
+        result: MergeResult,
+        field_name: str = "",
+    ) -> str:
+        """Render a wide-aspect (3.3:1), high-legibility Tufte print-card vector sparkline SVG."""
+        if result is None:
+            raise ValueError("result must be a MergeResult instance, got None.")
+        target_field = _resolve_target_field(result, field_name)
+        tf_low = str(target_field or "").strip().lower()
+        pts: list[tuple[float, float]] = []
+        for rec in result.records:
+            ts = _finite_opt(rec.timestamp)
+            if ts is None:
+                continue
+            val = _finite_opt(rec.numeric_values.get(target_field))
+            if val is None:
+                if tf_low in {"confidence_score", "regime", "location_method"}:
+                    val = _finite_opt(rec.confidence_score)
+                elif tf_low in {"movement_mode", "dominant_mode", "speed_mps"}:
+                    val = _finite_opt(rec.speed_mps)
+                elif tf_low == "uncertainty_radius_95_m":
+                    val = _finite_opt(rec.uncertainty_radius_95_m)
+                elif tf_low == "refinement_shift_m":
+                    val = _finite_opt(rec.refinement_shift_m)
+            if val is not None:
+                pts.append((ts, val))
+        if len(pts) < 2 and tf_low:
+            fallback_f = _resolve_target_field(result, "")
+            if fallback_f and fallback_f != target_field:
+                for rec in result.records:
+                    ts = _finite_opt(rec.timestamp)
+                    val = _finite_opt(rec.numeric_values.get(fallback_f))
+                    if ts is not None and val is not None:
+                        pts.append((ts, val))
+        pts.sort(key=lambda p: p[0])
+
+        if not cls.is_matplotlib_available() or len(pts) < 2:
+            return cls.render_chart_svg_string(
+                result=result,
+                kind="timeseries",
+                field_name=target_field,
+                theme="Scientific",
+                watermark_text="",
+                include_logo=False,
+            )
+
+        xs = np.fromiter((p[0] for p in pts), dtype=np.float64, count=len(pts))
+        ys = np.fromiter((p[1] for p in pts), dtype=np.float64, count=len(pts))
+        t0, t1 = float(xs[0]), float(xs[-1])
+        span_s = max(1.0, t1 - t0)
+        y_min = min(0.0, float(np.min(ys)))
+        y_max = float(np.max(ys))
+        who_info = get_who_guideline(target_field)
+        who_val = (
+            float(who_info.threshold)
+            if (who_info is not None and math.isfinite(float(who_info.threshold)))
+            else None
+        )
+        top_ref = max(y_max, who_val * 1.08 if (who_val is not None and y_max >= 0.45 * who_val) else y_max)
+        y_hi = max(y_min + 1.0, top_ref * 1.16)
+
+        salt = _next_svg_salt("print_sparkline", target_field)
+        with _mpl_rc_context(salt):
+            fig = Figure(figsize=(7.8, 2.35), dpi=150, facecolor="#ffffff")
+            ax = fig.add_axes([0.085, 0.23, 0.895, 0.69], facecolor="#ffffff")
+
+            # Split continuous sensor trace across large recording gaps (> 15 min)
+            gap_break_s = max(MAX_SENSOR_CONTINUITY_GAP_S * 3.0, 900.0)
+            seg_start = 0
+            for idx in range(1, len(xs) + 1):
+                if idx == len(xs) or (xs[idx] - xs[idx - 1]) > gap_break_s:
+                    seg_x = xs[seg_start:idx]
+                    seg_y = ys[seg_start:idx]
+                    if len(seg_x) >= 2:
+                        ax.fill_between(
+                            seg_x,
+                            y_min,
+                            seg_y,
+                            color="#99f6e4",
+                            alpha=0.38,
+                            linewidth=0.0,
+                            zorder=2,
+                        )
+                        ax.plot(
+                            seg_x,
+                            seg_y,
+                            color="#0f766e",
+                            linewidth=1.65,
+                            solid_capstyle="round",
+                            zorder=3,
+                        )
+                    elif len(seg_x) == 1:
+                        ax.scatter(seg_x, seg_y, s=14, color="#0f766e", zorder=3)
+                    seg_start = idx
+
+            peak_idx = int(np.argmax(ys))
+            px_t, py_v = float(xs[peak_idx]), float(ys[peak_idx])
+            peak_frac = (px_t - t0) / span_s
+
+            if who_val is not None and y_min <= who_val <= y_hi:
+                ax.axhline(
+                    who_val,
+                    color="#dc2626",
+                    linestyle=(0, (4, 2.5)),
+                    linewidth=1.15,
+                    zorder=4,
+                )
+                who_unit = (
+                    str(getattr(who_info, "units", "") or "")
+                    .replace("ug/m3", "µg/m³")
+                    .strip()
+                )
+                who_badge_txt = (
+                    f"WHO AQG: {_fmt_num(who_val)} {who_unit}".strip()
+                    if who_unit
+                    else f"WHO AQG: {_fmt_num(who_val)}"
+                )
+                left_mask = xs <= (t0 + 0.34 * span_s)
+                right_mask = xs >= (t0 + 0.66 * span_s)
+                left_close = (
+                    float(np.mean(np.abs(ys[left_mask] - who_val)))
+                    if np.any(left_mask)
+                    else float("inf")
+                )
+                right_close = (
+                    float(np.mean(np.abs(ys[right_mask] - who_val)))
+                    if np.any(right_mask)
+                    else float("inf")
+                )
+                if peak_frac < 0.36:
+                    place_right = True
+                elif peak_frac > 0.64:
+                    place_right = False
+                else:
+                    place_right = right_close > left_close
+                who_x = (t1 - 0.012 * span_s) if place_right else (t0 + 0.012 * span_s)
+                who_ha = "right" if place_right else "left"
+                ax.text(
+                    who_x,
+                    who_val + 0.032 * (y_hi - y_min),
+                    who_badge_txt,
+                    fontsize=7.6,
+                    fontweight="bold",
+                    color="#b91c1c",
+                    va="bottom",
+                    ha=who_ha,
+                    bbox={
+                        "boxstyle": "round,pad=0.16",
+                        "facecolor": "#ffffff",
+                        "edgecolor": "#fecaca",
+                        "linewidth": 0.5,
+                        "alpha": 0.95,
+                    },
+                    zorder=5,
+                )
+
+            ax.scatter(
+                [px_t],
+                [py_v],
+                s=24,
+                facecolor="#dc2626",
+                edgecolor="#ffffff",
+                linewidth=0.9,
+                zorder=6,
+            )
+            ha_peak = (
+                "right"
+                if peak_frac > 0.72
+                else ("left" if peak_frac < 0.28 else "center")
+            )
+            dx_peak = (
+                -0.012 * span_s
+                if ha_peak == "right"
+                else (0.012 * span_s if ha_peak == "left" else 0.0)
+            )
+            peak_y = min(y_hi * 0.95, py_v + 0.048 * (y_hi - y_min))
+            if who_val is not None and abs(peak_y - who_val) < 0.11 * (y_hi - y_min):
+                peak_y = min(y_hi * 0.96, max(peak_y, who_val + 0.13 * (y_hi - y_min)))
+            ax.text(
+                px_t + dx_peak,
+                peak_y,
+                f"Peak {_fmt_num(py_v)}",
+                fontsize=7.8,
+                fontweight="bold",
+                color="#991b1b",
+                ha=ha_peak,
+                va="bottom",
+                bbox={
+                    "boxstyle": "round,pad=0.12",
+                    "facecolor": "#ffffff",
+                    "edgecolor": "none",
+                    "alpha": 0.88,
+                },
+                zorder=6,
+            )
+
+            ax.set_xlim(t0 - 0.01 * span_s, t1 + 0.01 * span_s)
+            ax.set_ylim(y_min, y_hi)
+
+            tick_ts = [t0, t0 + 0.5 * span_s, t1] if span_s >= 120.0 else [t0, t1]
+            ax.set_xticks(tick_ts)
+            ax.set_xticklabels(
+                [_format_utc_tick(tv, span_s) for tv in tick_ts],
+                fontsize=8.2,
+                color="#334155",
+            )
+
+            y_mid = 0.5 * (y_min + y_max) if y_max > 0 else 0.5 * y_hi
+            y_ticks = sorted({round(y_min, 2), round(y_mid, 1), round(y_max, 1)})
+            ax.set_yticks(y_ticks)
+            ax.set_yticklabels([_fmt_num(v) for v in y_ticks], fontsize=8.0, color="#475569")
+            ax.grid(axis="y", color="#e2e8f0", linestyle="-", linewidth=0.65, zorder=1)
+
+            for spine_name in ("top", "right"):
+                ax.spines[spine_name].set_visible(False)
+            for spine_name in ("left", "bottom"):
+                ax.spines[spine_name].set_color("#cbd5e1")
+                ax.spines[spine_name].set_linewidth(0.8)
+            ax.tick_params(axis="both", which="both", length=2.5, pad=2.2, color="#94a3b8")
+
+            sio = io.StringIO()
+            FigureCanvasSVG(fig).print_svg(sio)
+            raw_svg = sio.getvalue()
+        return _salt_svg_ids(_sanitize_svg_markup(raw_svg), salt)
 
     @classmethod
     def _render_png_bytes(
