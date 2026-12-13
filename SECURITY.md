@@ -4,7 +4,8 @@
 
 | Version | Supported |
 | :--- | :--- |
-| `1.1.x` | :white_check_mark: Supported (Active) |
+| `1.2.x` | :white_check_mark: Supported (Active) |
+| `1.1.x` | :white_check_mark: Security fixes via latest `1.x` upgrade |
 | `1.0.x` | :white_check_mark: Security fixes via latest `1.x` upgrade |
 
 ## Security & Privacy Architecture

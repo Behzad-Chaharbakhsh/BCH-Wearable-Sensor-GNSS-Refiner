@@ -688,13 +688,13 @@ def _build_provenance_section(result: MergeResult, theme_obj: ChartTheme) -> str
         "  version = {1.2.0},\n"
         "  year    = {2026},\n"
         "  note    = {Official QGIS Plugin #7223; ORCID: 0009-0001-7334-3069; "
-        "github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR}\n"
+        "github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}\n"
         "}"
     )
     apa_txt = (
         "Chaharbakhsh, B. (2026). BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
         "(Version 1.2.0) [QGIS Plugin #7223]. ORCID: 0009-0001-7334-3069. "
-        "Repository: github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"
+        "Repository: github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner"
     )
 
     return (

@@ -52,7 +52,7 @@ from ...cartography.compat import (
 )
 
 OWNER_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh"
-PLUGIN_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"
+PLUGIN_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner"
 OFFICIAL_QGIS_PLUGIN_URL = "https://plugins.qgis.org/plugins/environmental_data_interpolator/"
 AUTHOR_ORCID_ID = "0009-0001-7334-3069"
 AUTHOR_ORCID_URL = f"https://orcid.org/{AUTHOR_ORCID_ID}"

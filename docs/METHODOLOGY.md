@@ -1,8 +1,9 @@
 # Spatio-Temporal Trajectory Reconstruction and Empirically Calibrated Uncertainty Quantification for Opportunistic Mobile Urban Air-Quality Sensing
 
-**Author:** Behzad Chaharbakhsh  
-*Independent Researcher & Geospatial Software Developer, Turin, Italy*  
-**Software Artifact:** `Environmental Data Interpolator by BCH` (`environmental_data_interpolator`, v1.0.0, QGIS 3.28+)
+**Author:** Behzad Chaharbakhsh — ORCID: [https://orcid.org/0009-0001-7334-3069](https://orcid.org/0009-0001-7334-3069)  
+*M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino (Turin, Italy)*  
+**Software Artifact:** `BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)` (`environmental_data_interpolator`, v1.2.0, Official QGIS Plugin `#7223`, `QGIS 3.28+`)  
+*Disclaimer: Independent open-source software project developed solely in a personal capacity, without official institutional affiliation with, sponsorship from, or endorsement by Politecnico di Torino or any other organization.*
 
 ---
 
@@ -220,7 +221,7 @@ Because Benchmark A evaluates free-space GNSS without an external street-network
 ## 6. Software Architecture, Cartography & Reproducibility
 
 To ensure long-term reproducibility across desktop and headless research workflows without external dependency fragility, the plugin is implemented purely atop stock **PyQGIS (`3.28+`, Qt5/Qt6)** and `numpy`:
-- **Coordinated 6-Layer GeoPackage Hierarchy (`cartography/`)**: Persists *Sensor Measurements*, *Observed GPS Anchors*, *Directional Trajectory Segments*, *95% Positional Uncertainty Ellipses*, *Urban Exposure Surface* (`hex_grid`, `corridor_ribbon`, or de-duplicated `columns_25d`), and *Reference Tracks* with embedded QGIS default styles, perceptual ramps, and WHO (2021) 24-hour reference / EU AQI thresholds.
+- **Coordinated 6-Layer Embedded GeoPackage Hierarchy (`cartography/`)**: Persists *Sensor Measurements — Active Field*, *Raw GPS*, *Directional Trajectory Segments*, *95% Positional Uncertainty Ellipses*, *Urban Exposure Surface* (pairwise-disjoint `dwell_hubs` or `hex_grid`), and *Reference Tracks* together with embedded QGIS project XML (`qgis_projects`), default `layer_styles`, perceptual ramps, and WHO (2021) 24-hour reference / EU AQI thresholds.
 - **Dual-Backend Diagnostic Visualization (`analytics/`)**: Supports object-oriented `matplotlib` alongside a zero-dependency pure-Qt `QPainter`/`QSvgGenerator` vector engine using the colorblind-safe Okabe–Ito (2008) palette, plus standalone offline HTML5 reports.
 - **Continuous Integration & Non-Blocking Execution (`.github/workflows/ci.yml`, `processing/`, `core/tasks.py`)**: Background `QgsTask` execution keeps QGIS responsive, native `QgsProcessingProvider` algorithms enable batch pipelines via `qgis_process`, and automated GitHub Actions CI verifies Flake8 compliance, `plugins.qgis.org` packaging/security gates, and headless PyQGIS test execution on every push.
 

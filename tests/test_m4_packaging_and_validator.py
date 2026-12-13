@@ -363,7 +363,7 @@ def test_22_adversarial_mutated_zips_rejected_by_validator(tmp_path: Path) -> No
                     )
                     .replace("author=Behzad Chaharbakhsh", "author=Behzad/Chaharbakhsh")
                     .replace(
-                        "tracker=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues",
+                        "tracker=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues",
                         "tracker=http://bugs",
                     )
                     .encode("utf-8")
@@ -776,8 +776,8 @@ def test_validator_rejects_malformed_ipv6_and_invalid_ports_in_metadata_urls(
 
     bad_urls = [
         ("bad_ipv6", "https://[::1/issues"),
-        ("alpha_port", "https://github.com:abc/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues"),
-        ("high_port", "https://github.com:99999/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues"),
+        ("alpha_port", "https://github.com:abc/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues"),
+        ("high_port", "https://github.com:99999/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues"),
     ]
     for label, bad_tracker in bad_urls:
         probe_err = _probe_url_live("tracker", bad_tracker)
@@ -785,15 +785,15 @@ def test_validator_rejects_malformed_ipv6_and_invalid_ports_in_metadata_urls(
 
         mut_meta = (
             orig_meta.replace(
-                "tracker=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues",
+                "tracker=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues",
                 f"tracker={bad_tracker}",
             )
             .replace(
-                "repository=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR",
+                "repository=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner",
                 f"repository={bad_tracker}",
             )
             .replace(
-                "homepage=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR",
+                "homepage=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner",
                 f"homepage={bad_tracker}",
             )
             .encode("utf-8")

@@ -275,7 +275,7 @@ def _qgis_overpass_get(
 
     ua = (
         "QGIS-BCH-GNSS-Scientific-Refiner/1.2 "
-        "(+https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR)"
+        "(+https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner)"
     )
 
     def _hook_bnr_progress(bnr_obj: QgsBlockingNetworkRequest) -> None:
@@ -312,7 +312,7 @@ def _qgis_overpass_get(
         if hasattr(req, "setTransferTimeout"):
             req.setTransferTimeout(25000)
         req.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, ua)
-        req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR")
+        req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner")
         req.setRawHeader(b"X-QGIS-Plugin", ua.encode("utf-8"))
         bnr = QgsBlockingNetworkRequest()
         _hook_bnr_progress(bnr)
@@ -338,7 +338,7 @@ def _qgis_overpass_get(
             QNetworkRequest.KnownHeaders.ContentTypeHeader,
             "application/x-www-form-urlencoded; charset=utf-8",
         )
-        req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR")
+        req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner")
         req.setRawHeader(b"X-QGIS-Plugin", ua.encode("utf-8"))
         post_data = f"data={urllib.parse.quote(overpass_ql, safe='')}".encode("utf-8")
         bnr = QgsBlockingNetworkRequest()
