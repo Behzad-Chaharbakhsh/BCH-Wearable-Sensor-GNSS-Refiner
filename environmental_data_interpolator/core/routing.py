@@ -1987,10 +1987,10 @@ def _qgis_http_get(url: str, feedback: Optional[QgsFeedback] = None) -> tuple[in
         req.setTransferTimeout(15000)
     ua = (
         "QGIS-EnvironmentalDataInterpolator/1.2 "
-        "(+https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR)"
+        "(+https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner)"
     )
     req.setHeader(QNetworkRequest.KnownHeaders.UserAgentHeader, ua)
-    req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR")
+    req.setRawHeader(b"Referer", b"https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner")
     req.setRawHeader(b"X-QGIS-Plugin", ua.encode("utf-8"))
     bnr = QgsBlockingNetworkRequest()
     err_code = bnr.get(req, True, feedback) if feedback is not None else bnr.get(req, True)

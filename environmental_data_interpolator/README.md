@@ -48,7 +48,7 @@ It runs **100% out-of-the-box on stock QGIS installations** across Windows, macO
 
 Citation is appreciated when the plugin contributes to a publication, thesis, technical report, or presentation:
 
-> Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. ORCID: https://orcid.org/0009-0001-7334-3069. https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
+> Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. ORCID: https://orcid.org/0009-0001-7334-3069. https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
 
 Machine-readable citation metadata is available in `CITATION.cff` (plus one-click **Copy BibTeX** / **Copy APA** buttons in the **Info** tab). Citation is a request and is not an additional condition of the GNU GPL.
 

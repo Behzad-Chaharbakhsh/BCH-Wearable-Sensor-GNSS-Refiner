@@ -1,6 +1,6 @@
-# Contributing to Environmental Data Interpolator by BCH
+# Contributing to BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)
 
-Thank you for your interest in contributing to **Environmental Data Interpolator by BCH**! Bug reports, scientific validation datasets, feature proposals, and pull requests are welcome.
+Thank you for your interest in contributing to **BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)** (`environmental_data_interpolator`, Official QGIS Plugin `#7223`)! Bug reports, scientific validation datasets, feature proposals, and pull requests are welcome.
 
 ---
 
@@ -10,8 +10,8 @@ The plugin runs on stock **QGIS 3.28+** (`Qt5` & `Qt6`) with **zero external `pi
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR.git
-   cd ENV-DATA-INTERPOLATOR
+   git clone https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner.git
+   cd BCH-Wearable-Sensor-GNSS-Refiner
    ```
 2. Symlink or copy `environmental_data_interpolator/` into your QGIS profile plugins directory (`<QGIS_profile>/python/plugins/environmental_data_interpolator`) to test interactively inside QGIS Desktop.
 

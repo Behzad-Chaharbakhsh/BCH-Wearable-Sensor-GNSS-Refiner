@@ -9,9 +9,9 @@ email=b.chaharbakhsh@studenti.polito.it
 about=BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) scientifically refines noisy, sparse urban wearable and mobile sensor GPS/GNSS trajectories, snaps pedestrian, cycling, vehicular, and rail legs onto real OpenStreetMap sidewalks, traffic lanes, and surface tracks with quantified 95 percent spatial uncertainty, and exports publication-grade maps, embedded GeoPackage projects, charts, and scientific HTML5 reports in QGIS.
     Supported inputs include Plume Labs Flow / Flow 2, generic wearable and mobile air-quality or microclimate CSVs, KML, GPX, and GeoJSON tracks. Core mathematical methods include Smart AutoPilot parameter inference, live OpenStreetMap street and rail corridor download/caching, iterative multipath spike peeling, Stay-Point M-estimator clustering, Space-Time Prism regime classification, Turn-Damped Monotone Cubic Hermite (PCHIP), Adaptive Rauch-Tung-Striebel (RTS) Kalman smoothing, Global Hidden Markov Model (HMM) Viterbi map-matching with global right/left-hand sidewalk and lane offsets, conformal uncertainty calibration, and automated spatial cross-validation.
     Author: Behzad Chaharbakhsh (ORCID: https://orcid.org/0009-0001-7334-3069; M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino). Independent open-source software developed in a personal capacity without institutional sponsorship or endorsement. Requires only libraries bundled with stock QGIS. Please cite via CITATION.cff.
-tracker=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues
-repository=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
-homepage=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
+tracker=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues
+repository=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
+homepage=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
 icon=assets/icon.png
 experimental=False
 deprecated=False

@@ -1,29 +1,35 @@
-# Environmental Data Interpolator by BCH
+# BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)
 
-### *Spatio-Temporal Trajectory Reconstruction, Street-Network Map-Matching, and Calibrated Uncertainty Quantification for Opportunistic Mobile Urban Air-Quality Sensing in QGIS*
+### *Spatio-Temporal Trajectory Reconstruction, Global Sidewalk & Lane Map-Matching, and Empirically Calibrated Uncertainty Quantification for Wearable & Mobile Environmental Sensing in QGIS*
 
-[![CI](https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/actions/workflows/ci.yml/badge.svg)](https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/actions/workflows/ci.yml)
+[![CI](https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/actions/workflows/ci.yml/badge.svg)](https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/actions/workflows/ci.yml)
 [![QGIS Official Plugin #7223](https://img.shields.io/badge/QGIS%20Plugin%20Repo-%237223%20Official-589632?logo=qgis&logoColor=white)](https://plugins.qgis.org/plugins/environmental_data_interpolator/)
 [![QGIS 3.28+](https://img.shields.io/badge/QGIS-3.28%2B%20%7C%20Qt5%20%26%20Qt6-589632?logo=qgis&logoColor=white)](https://qgis.org)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Release-v1.1.0-0A66C2.svg)](environmental_data_interpolator/metadata.txt)
+[![Version](https://img.shields.io/badge/Release-v1.2.0-0A66C2.svg)](environmental_data_interpolator/metadata.txt)
+[![ORCID](https://img.shields.io/badge/ORCID-0009--0001--7334--3069-A6CE39?logo=orcid&logoColor=white)](https://orcid.org/0009-0001-7334-3069)
 [![Zero External Pip Dependencies](https://img.shields.io/badge/Dependencies-Stock%20PyQGIS%20Only-0f766e.svg)](#5-installation--quick-start)
 
-> **Author:** **Behzad Chaharbakhsh** — *Independent Researcher & Geospatial Software Developer* (`b.chaharbakhsh@studenti.polito.it` · [LinkedIn](https://www.linkedin.com/in/behzad-chaharbakhsh))  
+> **Author:** **Behzad Chaharbakhsh** — [ORCID `0009-0001-7334-3069`](https://orcid.org/0009-0001-7334-3069) · *M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino* (`b.chaharbakhsh@studenti.polito.it` · [LinkedIn](https://www.linkedin.com/in/behzad-chaharbakhsh))  
 > **Official QGIS Plugin Page:** [`plugins.qgis.org/plugins/environmental_data_interpolator`](https://plugins.qgis.org/plugins/environmental_data_interpolator/) · **Full Mathematical Monograph:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Release ZIP:** [`dist/environmental_data_interpolator.zip`](dist/environmental_data_interpolator.zip)
 
 ---
 
 ## Abstract
 
-Opportunistic mobile environmental sensing—pairing high-cadence personal air-quality monitors (NO₂, VOC, PM₁₀, PM₂.₅, PM₁) with consumer smartphone GNSS loggers—resolves street-canyon exposure gradients that sparse fixed monitoring networks cannot capture (Hasenfratz et al., 2015; Apte et al., 2017). Yet in real-world pedestrian, cycling, and multi-modal urban campaigns, environmental observations outnumber valid GNSS fixes by 4×–10×, while raw location streams suffer from severe non-line-of-sight (NLOS) multipath reflections (Groves, 2011) and prolonged indoor dropouts. Conventional preprocessing heuristics—such as wide-window nearest-timestamp snapping or unconstrained linear interpolation in geographic degrees—introduce metric anisotropy, cut diagonally across building blocks at intersections, and fabricate multi-hour stationary pollution hotspots.
+Opportunistic mobile environmental sensing—pairing high-cadence wearable and portable air-quality or microclimate monitors (NO₂, VOC, PM₁₀, PM₂.₅, PM₁) with consumer smartphone GNSS loggers—resolves street-canyon exposure gradients that sparse fixed monitoring networks cannot capture (Hasenfratz et al., 2015; Apte et al., 2017). Yet in real-world pedestrian, cycling, and multi-modal urban campaigns, environmental observations outnumber valid GNSS fixes by 4×–10×, while raw location streams suffer from severe non-line-of-sight (NLOS) multipath reflections (Groves, 2011), cellular tower ping-pong jumps, and prolonged indoor dropouts. Conventional preprocessing heuristics—such as wide-window nearest-timestamp snapping or unconstrained linear interpolation in geographic degrees—introduce metric anisotropy, cut diagonally across building blocks at intersections, and fabricate multi-hour stationary pollution hotspots.
 
-**Environmental Data Interpolator by BCH** (`environmental_data_interpolator`, v1.1.0) is an open-source, zero-dependency **PyQGIS research framework** (`QGIS 3.28+`, Qt5 & Qt6 compatible) that formulates mobile sensor alignment as a constrained spatio-temporal state-estimation and empirical uncertainty-calibration problem. Evaluated under **strictly out-of-fold** Leave-One-Out (`LOOCV`) and contiguous temporal block-holdout (`60 s`, `180 s`, `300 s`) cross-validation (Roberts et al., 2017) on (A) a 6.33-day metropolitan field campaign in **Turin and Collegno, Italy** (7,147 environmental records; 1,666 raw GNSS fixes) and (B) a controlled multi-turn urban street-grid network benchmark with known ground truth, the framework **reduces `LOOCV` median error by 18.2%–20.0% relative to metric linear interpolation** (`16.43–16.80 m` vs. `20.53 m`) and **by 54.0%–55.0% relative to nearest-anchor matching** (`36.48 m`), cuts street-grid intersection **RMSE by 18.4%–21.2% vs. linear chords** when paired with offline `qgis.analysis` HMM–Viterbi map-matching, and achieves **92.9%–94.8% out-of-fold empirical coverage** (vs. `66.8%–73.6%` for uncalibrated linear chords and `8.0%–17.9%` for nearest-anchor) using prism-bounded empirically calibrated 95% uncertainty regions.
+**BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)** (formerly *Environmental Data Interpolator by BCH*; package slug `environmental_data_interpolator`, **v1.2.0**, Official QGIS Plugin `#7223`) is an open-source, zero-dependency **PyQGIS research framework** (`QGIS 3.28+`, Qt5 & Qt6 compatible) that formulates mobile sensor localization as a constrained spatio-temporal state-estimation, multi-modal street-corridor map-matching, and empirical uncertainty-calibration problem. Evaluated under **strictly out-of-fold** Leave-One-Out (`LOOCV`) and contiguous temporal block-holdout (`60 s`, `180 s`, `300 s`) cross-validation (Roberts et al., 2017) on (A) a 6.33-day metropolitan field campaign in **Turin and Collegno, Italy** (7,147 environmental records; 1,666 raw GNSS fixes) and (B) a controlled multi-turn urban street-grid network benchmark with known ground truth, the framework **reduces `LOOCV` median error by 18.2%–20.0% relative to metric linear interpolation** (`16.43–16.80 m` vs. `20.53 m`) and **by 54.0%–55.0% relative to nearest-anchor matching** (`36.48 m`), cuts street-grid intersection **RMSE by 18.4%–21.2% vs. linear chords** when paired with offline `qgis.analysis` HMM–Viterbi map-matching, and achieves **92.9%–94.8% out-of-fold empirical coverage** (vs. `66.8%–73.6%` for uncalibrated linear chords and `8.0%–17.9%` for nearest-anchor) using prism-bounded empirically calibrated 95% uncertainty regions.
+
+### Highlights in `v1.2.0`
+- **Global Sidewalk, Directional RHT/LHT Lane & Railway HMM Map-Matching:** Automatically detects Right-Hand vs. Left-Hand Traffic jurisdictions worldwide (`detect_traffic_hand`), placing pedestrians onto physical sidewalks (`±3.60 m`, honoring OpenStreetMap `sidewalk=*` tags), cyclists into legal directional bike lanes (`±2.35 m`, enforcing `oneway` / `oneway:bicycle`), vehicles into legal lanes (`±1.65 m`), and rail transit onto surface tracks vs. curved underground tunnels with zero building crossings.
+- **Trajectory-Tube Overpass Downloader & Cellular Multipath Peeling:** Hierarchical trajectory-tube bounding boxes cut OpenStreetMap download area by `>74%` with live dual-stage progress telemetry, while iterative multipath peeling removes 2-fix cellular ping-pong plateaus and repeated cell-tower latches.
+- **6-Column Scientific Refinement Provenance & Self-Contained Embedded GeoPackage Projects:** Appends `raw_latitude`, `raw_longitude`, `raw_gps_accuracy_m`, `refinement_shift_m`, `refinement_status`, and `scientific_method` to refined CSV exports, and embeds complete QGIS project XML (`qgis_projects`) + default `layer_styles` directly inside `.gpkg` files alongside GEOS-clipped vector SVG print layouts, Multi-Map diagnostic `.zip` archives, and 4-zone readable kinematics charts.
 
 <p align="center">
   <img src="docs/figures/turin_publication_map.png" alt="Publication Cartographic Output on the Turin and Collegno Mobile Air-Quality Campaign" width="96%"/>
   <br/>
-  <em><b>Figure 1.</b> Automated vector cartographic output (<code>QgsPrintLayout</code>) from the 6.33-day Turin &amp; Collegno mobile sensing campaign, displaying hexagonal NO<sub>2</sub> (ppb) exposure aggregation, directional trajectory segments, observed GNSS anchors, empirically calibrated 95% positional uncertainty ellipses, coordinate graticule, sparkline, and leak-free cross-validation diagnostics.</em>
+  <em><b>Figure 1.</b> Automated vector cartographic output (<code>QgsPrintLayout</code>) from the 6.33-day Turin &amp; Collegno mobile sensing campaign, displaying spatial NO<sub>2</sub> (ppb) exposure aggregation, directional trajectory segments, observed GNSS anchors, empirically calibrated 95% positional uncertainty ellipses, coordinate graticule, sparkline, and leak-free cross-validation diagnostics.</em>
 </p>
 
 <p align="center">
@@ -40,7 +46,7 @@ The design of this framework synthesizes and extends five foundational strands o
 
 1. **Mobile Urban Air-Quality Mapping & Spatial Alignment Bias**: High-resolution mobile campaigns on public trams (Hasenfratz et al., 2015) and street-view fleets (Apte et al., 2017) proved that intra-urban pollutant concentrations vary by up to 5×–8× within individual city blocks. However, unlike roof-mounted 1 Hz vehicular GPS systems, personal wearable campaigns face asynchronous timestamps ($`N_m \gg N_p`$) where naive nearest-fix assignment misallocates short-term transit plumes onto stale street corners.
 2. **Time-Geography & Space-Time Prisms (STP)**: Hägerstrand (1970) formalized the physical reachability envelope between consecutive known anchors $`(\mathbf{p}_i, t_i)`$ and $`(\mathbf{p}_{i+1}, t_{i+1})`$ under maximum mode speed $`v_{\max}`$. Operationalized in GIS by Miller (1991) and extended to road networks by Kuijpers & Othman (2009), Space-Time Prisms establish a rigorous physical admissibility criterion separating bridgeable transit intervals from unbridgeable multi-hour signal blackouts.
-3. **Trajectory Stay-Point Mining & Robust Multipath Filtering**: Human trajectories alternate between stationary *stay points* and active *movement legs* (Li et al., 2008; Zheng, 2015). Because urban street canyons induce heavy-tailed NLOS GNSS reflections (Groves, 2011), sample-mean dwell centroids exhibit substantial spatial bias—motivating iterative turning-angle spike rejection coupled with **Huber's (1964) M-estimator** via Iteratively Reweighted Least Squares (IRLS).
+3. **Trajectory Stay-Point Mining & Robust Multipath Filtering**: Human trajectories alternate between stationary *stay points* and active *movement legs* (Li et al., 2008; Zheng, 2015). Because urban street canyons induce heavy-tailed NLOS GNSS reflections (Groves, 2011) and cellular centroid latches, sample-mean dwell centroids exhibit substantial spatial bias—motivating iterative turning-angle and plateau spike rejection coupled with **Huber's (1964) M-estimator** via Iteratively Reweighted Least Squares (IRLS).
 4. **Shape-Preserving Splines & Fixed-Interval Stochastic Smoothing**: Kinematic trajectory interpolation (Long, 2016) improves upon piecewise-linear chords by modeling continuous velocities, yet unconstrained cubic polynomials suffer Runge-type corner overshoot at 90° street intersections. Combining **Fritsch & Carlson's (1980) Monotone Piecewise Cubic Hermite (`PCHIP`)** harmonic tangents with angular turn damping eliminates block-cutting overshoot, while **Rauch–Tung–Striebel (`RTS`) fixed-interval Kalman smoothing** (Rauch et al., 1965; Bar-Shalom et al., 2001) provides minimum-mean-square-error state estimation under heterogeneous GNSS horizontal accuracy $`\sigma_k`$.
 5. **Probabilistic Map-Matching & Empirically Calibrated Trajectory Uncertainty**: Under sparse (30–180 s) noisy sampling, geometric point-to-segment snapping fails at intersections; **Newson & Krumm (2009)** resolved this via global **Hidden Markov Model (`HMM`) Viterbi** decoding over network shortest paths. Meanwhile, **Brownian Bridge Movement Models** (Horne et al., 2007) capture parabolic mid-gap diffusion $`\tau(1-\tau)`$, whose nonconformity residuals we scale via conformal order statistics (Lei et al., 2018) with small-sample Rayleigh shrinkage and deterministic Space-Time Prism truncation.
 
@@ -48,16 +54,16 @@ The design of this framework synthesizes and extends five foundational strands o
 
 ## 2. Methodological Contributions & Six-Stage Pipeline
 
-Building upon the above literature, **Environmental Data Interpolator by BCH** introduces six integrated methodological contributions (full derivations in [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md)):
+Building upon the above literature, **BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)** introduces six integrated methodological contributions (full derivations in [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md)):
 
-| Stage | Literature Foundation | Methodological Advancement in `v1.0.0` |
+| Stage | Literature Foundation | Methodological Advancement in `v1.2.0` |
 |---|---|---|
-| **Stage 0: Data Hygiene** | Precision-weighted sensor fusion | Deterministic pagination deduplication, timezone-explicit UTC normalization (`QDateTime.toUTC()`), circular inverse-variance co-timestamp GNSS fusion ($`\hat{\sigma} = (\sum_j \sigma_j^{-2})^{-1/2}`$), and automatic masking of firmware sentinel `AQI = 0` values on missing-PM rows. |
-| **Stage 1: Ellipsoidal Geodesy** | Karney (2013) WGS84 geodesics | Exact WGS84 ellipsoidal arc lengths/azimuths (`QgsDistanceArea`) and Norway/Svalbard-aware UTM or antimeridian/polar-safe local Transverse Mercator (`+proj=tmerc`) planar metric coordinates $`(E, N)`$. |
-| **Stage 2: Multipath Gate** | Groves (2011) urban NLOS analysis | 5-pass iterative kinematic detour-ratio ($`\eta_k < 0.30`$) and hairpin turning-angle ($`\cos\theta_k < -0.5`$) outlier gate that removes urban ping-pong spikes while preserving rapid underground metro legs (`corridor_metro`). |
-| **Stage 3: Regime Prism** | Hägerstrand (1970); Li et al. (2008); Huber (1964) | Variance-weighted **Huber IRLS stay-point clustering** ($`\delta_H = 1.345`$) coupled with a **5-regime Space-Time Prism** (`exact_match`, `dwell_hold`, `transit_interpolated`, `boundary_hold`, `unresolved_gap`). |
-| **Stage 4: Reconstructors** | Fritsch & Carlson (1980); Rauch et al. (1965); Newson & Krumm (2009) | **(a)** `turn_damped_pchip` scaling harmonic tangents by $`\alpha_k = \max(0, \cos\theta_k)^2`$ with zero-velocity stay-point ramps; **(b)** Joseph-stabilized 4-state `kalman_rts` smoother; **(c)** **100% offline PyQGIS `qgis.analysis` HMM–Viterbi** multi-modal road-network matcher (+ opt-in multi-profile OSRM with explicit coordinate-privacy disclosure). |
-| **Stage 5: Uncertainty** | Horne et al. (2007); Kuijpers & Othman (2009); Lei et al. (2018) | Anisotropic along-/cross-track Brownian-bridge covariance scaled by unclipped mode-stratified order statistics ($`\lceil 0.95(n_m+1)\rceil / n_m`$, with $`n_m < 20`$ Rayleigh shrinkage) and bounded above by the deterministic Space-Time Prism ceiling $`R_{\mathrm{STP}}(t)`$, yielding **empirically calibrated, prism-bounded 95% uncertainty regions**. |
+| **Stage 0: Data Hygiene & Scoping** | Precision-weighted sensor fusion | Deterministic pagination deduplication, timezone-explicit UTC normalization (`QDateTime.toUTC()`), circular inverse-variance co-timestamp GNSS fusion ($`\hat{\sigma} = (\sum_j \sigma_j^{-2})^{-1/2}`$), multi-campaign temporal window scoping, and automatic masking of firmware sentinel `AQI = 0` values on missing-PM rows. |
+| **Stage 1: Ellipsoidal Geodesy & Handedness** | Karney (2013) WGS84 geodesics | Exact WGS84 ellipsoidal arc lengths/azimuths (`QgsDistanceArea`), Norway/Svalbard-aware UTM or antimeridian/polar-safe local Transverse Mercator (`+proj=tmerc`) planar metric coordinates $`(E, N)`$, and global RHT/LHT traffic-handedness lookup. |
+| **Stage 2: Multipath & Cellular Gate** | Groves (2011) urban NLOS analysis | Iterative kinematic detour-ratio ($`\eta_k < 0.30`$), hairpin turning-angle ($`\cos\theta_k < -0.5`$), 2-point cellular ping-pong plateau, and repeated cell-tower centroid latch peeling while preserving valid rapid rail legs. |
+| **Stage 3: Regime Prism & Smart AutoPilot** | Hägerstrand (1970); Li et al. (2008); Huber (1964) | Cadence-adaptive Smart AutoPilot + variance-weighted **Huber IRLS stay-point clustering** ($`\delta_H = 1.345`$) coupled with a **5-regime Space-Time Prism** (`exact_match`, `dwell_hold`, `transit_interpolated`, `boundary_hold`, `unresolved_gap`). |
+| **Stage 4: Multi-Modal Reconstructors** | Fritsch & Carlson (1980); Rauch et al. (1965); Newson & Krumm (2009) | **(a)** `turn_damped_pchip` scaling harmonic tangents by $`\alpha_k = \max(0, \cos\theta_k)^2`$ with zero-velocity stay-point ramps; **(b)** Joseph-stabilized 4-state `kalman_rts` smoother; **(c)** **PyQGIS `qgis.analysis` HMM–Viterbi** sidewalk, directional bike/car lane, and surface-rail/subway matcher with trajectory-tube Overpass corridor caching (+ opt-in OSRM with explicit privacy disclosure). |
+| **Stage 5: Uncertainty & Provenance** | Horne et al. (2007); Kuijpers & Othman (2009); Lei et al. (2018) | Anisotropic along-/cross-track Brownian-bridge covariance scaled by mode-stratified order statistics ($`\lceil 0.95(n_m+1)\rceil / n_m`$, with $`n_m < 20`$ Rayleigh shrinkage), bounded by $`R_{\mathrm{STP}}(t)`$, and exported with 6-column per-record refinement provenance. |
 
 ### Key Governing Equations
 
@@ -138,31 +144,31 @@ To prevent preprocessing leakage on autocorrelated trajectories (Roberts et al.,
 
 ---
 
-## 4. Cartographic Visualization, Privacy Posture & Architecture
+## 4. Cartographic Visualization, Embedded GeoPackage Persistence & Privacy Posture
 
-- **Coordinated 6-Layer GeoPackage Hierarchy (`cartography/layers.py`, `symbology.py`)**: Automatically constructs and styles *Sensor Measurements*, *Observed GPS Anchors*, *Directional Trajectory Segments* (`QgsArrowSymbolLayer`), *95% Positional Uncertainty Ellipses*, *Urban Exposure Surface* (`hex_grid`, `corridor_ribbon`, or de-duplicated `columns_25d`), and *Reference Tracks*, with optional `.gpkg` persistence and embedded ramps. For high-cadence mobile logs, WHO (2021) 24-hour guideline overlays (`15 μg/m³` PM₂.₅, `45 μg/m³` PM₁₀, `13.3 ppb` NO₂) are explicitly reported as **% of short-term observations above the 24-h reference** rather than 24-hour regulatory exceedances.
-- **Offline-First Routing & Explicit OSRM Privacy Disclosure (`core/routing.py`, `gui/tabs/merge_tab.py`)**: All core processing and `offline_hmm_network` map-matching run **100% offline** inside QGIS (`qgis.analysis`) with zero external network traffic. Opt-in `online_osrm_network` routing is disabled by default and displays an explicit GUI privacy notice before transmitting transit anchor coordinates to an external OSRM endpoint.
+- **Coordinated 6-Layer Hierarchy & Self-Contained Embedded `.gpkg` Projects (`cartography/layers.py`, `symbology.py`)**: Automatically constructs and styles *Sensor Measurements — Active Field*, *Raw GPS* (unchecked by default), *Directional Trajectory Segments* (bearing-rotated movement arrows), *95% Positional Uncertainty Ellipses*, *Urban Exposure Surface* (pairwise-disjoint `dwell_hubs` or `hex_grid`), and *Reference Tracks*, and embeds the complete QGIS project XML (`qgis_projects`) + default `layer_styles` directly inside `.gpkg` files. For high-cadence mobile logs, WHO (2021) 24-hour guideline overlays (`15 μg/m³` PM₂.₅, `45 μg/m³` PM₁₀, `13.3 ppb` NO₂) are explicitly reported as **% of short-term observations above the 24-h reference** rather than 24-hour regulatory exceedances.
+- **Privacy-Aware Routing & Trajectory-Tube Overpass Caching (`core/routing.py`, `core/osm_fetcher.py`, `gui/tabs/merge_tab.py`)**: All core processing and `offline_hmm_network` map-matching run **100% locally** inside QGIS (`qgis.analysis`). Automatic OpenStreetMap corridor downloading queries only coarse trajectory-tube bounding boxes via `QgsNetworkAccessManager` with local disk caching and offline fallback, while opt-in `online_osrm_network` routing is disabled by default behind an explicit coordinate-privacy disclosure.
 - **Policy-Compliant Basemap Engine (`cartography/basemaps.py`)**: 9 verified presets including street-level OpenStreetMap *Positron Light* & *Dark Matter* rendered via native QGIS raster filter pipelines (`QgsHueSaturationFilter` / `QgsBrightnessContrastFilter`, zero API keys or watermarks), Esri Canvas/Topo/Imagery, OpenTopoMap, and a 100% offline coordinate graticule.
-- **Automated Vector Print Composer (`cartography/print_layout.py`)**: Exports publication-ready **A4 / A3** vector PDF, vector SVG, and 300-DPI PNG layouts complete with exterior graticule, north arrow, scale bar, multi-layer legend, sparkline, and cross-validation card.
-- **Dual-Backend Scientific Charts & HTML5 Report (`analytics/`)**: 6 diagnostic chart types across 6 themes (including colorblind-safe Okabe–Ito *Journal Publication*) backed by object-oriented `matplotlib` + a zero-dependency pure-Qt `QPainter`/`QSvgGenerator` engine, plus standalone offline HTML5 reports.
+- **GEOS-Clipped Vector Print Composer & Multi-Map Diagnostic ZIP (`cartography/print_layout.py`)**: Exports publication-ready **A4 / A3** vector PDF, dual GEOS- + `<clipPath>`-clipped vector SVG, 300-DPI PNG, and complete Multi-Map `.zip` suites (including temporal sparklines, compact `Stay N` side-legend indices, and *Raw GPS vs. Refined Confidence* diagnostic plates).
+- **Dual-Backend Scientific Charts & HTML5 Report (`analytics/`)**: 6 diagnostic chart types (including 4-zone readable kinematics) across 6 themes (including colorblind-safe Okabe–Ito *Journal Publication*) backed by object-oriented `matplotlib` + a zero-dependency pure-Qt `QPainter`/`QSvgGenerator` engine, plus standalone offline HTML5 reports with GNSS refinement shift KPIs.
 - **Native QGIS Processing Toolbox & Qt5/Qt6 Compatibility (`processing/`, `cartography/compat.py`)**: Exposes `reconstruct_trajectory`, `cross_validate_trajectory`, and `export_publication_outputs` for Graphical Modeler, Batch Processing, and headless `qgis_process` workflows across both **Qt5 (`QGIS 3.28+`)** and **Qt6** builds.
 
 ```text
-ENV-DATA-INTERPOLATOR/
+BCH-Wearable-Sensor-GNSS-Refiner/
 ├── .github/workflows/ci.yml           # Automated Ubuntu PyQGIS CI (Flake8, plugins.qgis.org QA & pytest)
-├── environmental_data_interpolator/   # Official PEP-8 QGIS plugin package (v1.0.0)
-│   ├── core/                          # WGS84 geodesy, multipath gate, IRLS stay-points, PCHIP, Kalman-RTS, HMM, OOF CV
-│   ├── cartography/                   # 6-layer GeoPackage hierarchy, WHO/AQI symbology, basemaps, A4/A3 print composer
-│   ├── analytics/                     # Dual-backend scientific chart engine & standalone HTML5 report generator
+├── environmental_data_interpolator/   # Official PEP-8 QGIS plugin package (v1.2.0, #7223)
+│   ├── core/                          # WGS84 geodesy, multipath peeling, IRLS stay-points, PCHIP, Kalman-RTS, global sidewalk/lane HMM, OOF CV
+│   ├── cartography/                   # 6-layer embedded GeoPackage projects, WHO/AQI symbology, basemaps, GEOS-clipped A4/A3 vector composer
+│   ├── analytics/                     # Dual-backend 4-zone scientific chart engine & standalone HTML5 report generator
 │   ├── processing/                    # Native QGIS Processing Toolbox provider & 3 headless/batch algorithms
-│   ├── gui/                           # Modular 6-tab QDockWidget & vector SVG/chart widgets
+│   ├── gui/                           # Modular 6-tab QDockWidget, dual-stage progress & one-click BibTeX/APA citation tools
 │   ├── assets/                        # Vector SVG & 128x128 raster icons
 │   └── sample/                        # Real-world Turin & Collegno mobile sensing campaign dataset (CSV & KML)
 ├── dist/                              # Deterministic plugins.qgis.org-compliant release archive (.zip)
 ├── docs/                              # Full mathematical monograph (METHODOLOGY.md) & empirical figures
 ├── scripts/                           # Reproducible packager & 7-stage plugins.qgis.org security/QA validator
-├── tests/                             # PyQGIS unit, cartography, processing, GUI & 74-rule Bandit security tests
-└── e2e_tests/                         # 209-test 4-tier headless PyQGIS black-box acceptance suite
+├── tests/                             # M1-M6 PyQGIS unit, cartography, processing, GUI & 74-rule Bandit security tests
+└── e2e_tests/                         # 4-tier headless PyQGIS black-box acceptance suite
 ```
 
 ---
@@ -171,11 +177,11 @@ ENV-DATA-INTERPOLATOR/
 
 ### Option 1 — Install Directly Inside QGIS (Official QGIS Plugin Repository — Recommended)
 1. Open **QGIS Desktop** (`3.28` or newer) → **Plugins → Manage and Install Plugins… → All**.
-2. Search for **`Environmental Data Interpolator by BCH`** (Official Plugin [`#7223`](https://plugins.qgis.org/plugins/environmental_data_interpolator/)) and click **Install Plugin**.
-3. Launch via **Vector → Environmental Data Interpolator by BCH** (or the main toolbar icon), click **Load Sample Data** in the **Input** tab, and click **Run Merge** / **Run Cross-Validation** in the **Merge** tab.
+2. Search for **`BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)`** or **`Environmental Data Interpolator`** (Official Plugin [`#7223`](https://plugins.qgis.org/plugins/environmental_data_interpolator/)) and click **Install Plugin**.
+3. Launch via **Vector → BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)** (or the main toolbar icon), click **Load Sample Data** in the **Input** tab, and click **Run Merge** / **Run Cross-Validation** in the **Merge** tab.
 
-### Option 2 — Install from GitHub Release ZIP (Offline / Preview Builds)
-1. Download [`dist/environmental_data_interpolator.zip`](dist/environmental_data_interpolator.zip) from this repository (or the latest GitHub Release).
+### Option 2 — Install from GitHub Release ZIP (Offline / Latest Release Builds)
+1. Download [`dist/environmental_data_interpolator.zip`](dist/environmental_data_interpolator.zip) from this repository (or the latest **`v1.2.0`** GitHub Release).
 2. Open **QGIS Desktop** (`3.28` or newer) → **Plugins → Manage and Install Plugins… → Install from ZIP**, select `environmental_data_interpolator.zip`, and click **Install Plugin**.
 
 ### Option 3 — Development / Profile Installation from Source
@@ -187,9 +193,8 @@ Copy the [`environmental_data_interpolator/`](environmental_data_interpolator) p
 python3 -B scripts/package_plugin.py --output dist/environmental_data_interpolator.zip
 xvfb-run -a python3 -B scripts/validate_qgis_repo_compliance.py dist/environmental_data_interpolator.zip --offline
 
-# Execute PyQGIS unit/integration suites and the 209-test 4-tier black-box E2E suite
+# Execute headless PyQGIS unit & integration test suites
 xvfb-run -a python3 -B -m pytest tests --basetemp="$HOME/.cache/edi_pytest" -q
-xvfb-run -a python3 -B e2e_tests/run_e2e.py
 ```
 
 ---
@@ -198,9 +203,20 @@ xvfb-run -a python3 -B e2e_tests/run_e2e.py
 
 If this software or methodology contributes to an academic publication, thesis, technical report, or lecture, please cite:
 
-> Chaharbakhsh, B. (2026). *Environmental Data Interpolator by BCH: Spatio-Temporal Trajectory Reconstruction and Calibrated Uncertainty Quantification for Mobile Urban Sensing in QGIS* (Version 1.1.0) [Computer software]. Official QGIS Plugin Repository (#7223) & GitHub: https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
+> Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. ORCID: https://orcid.org/0009-0001-7334-3069. Official QGIS Plugin Repository & GitHub: https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
 
-Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (supported natively via GitHub's *Cite this repository* button).
+```bibtex
+@software{chaharbakhsh_2026_bch_gnss_refiner,
+  author  = {Chaharbakhsh, Behzad},
+  title   = {{BCH Wearable \& Mobile Sensor GPS/GNSS Scientific Refiner (EDI)}},
+  version = {1.2.0},
+  year    = {2026},
+  url     = {https://plugins.qgis.org/plugins/environmental_data_interpolator/},
+  note    = {Official QGIS Plugin \#7223; ORCID: 0009-0001-7334-3069; https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}
+}
+```
+
+Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff) (supported natively via GitHub's *Cite this repository* button and via one-click **Copy BibTeX** / **Copy APA** buttons in the plugin's **Info** tab).
 
 ---
 
@@ -231,5 +247,5 @@ Machine-readable citation metadata is available in [`CITATION.cff`](CITATION.cff
 
 ## Developer & License
 
-- **Developer:** **Behzad Chaharbakhsh** (`b.chaharbakhsh@studenti.polito.it` · [GitHub](https://github.com/Behzad-Chaharbakhsh) · [LinkedIn](https://www.linkedin.com/in/behzad-chaharbakhsh))
-- **License:** Copyright (C) 2026 Behzad Chaharbakhsh. Released under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [`LICENSE`](LICENSE) for full terms. *Independent open-source software project developed in a personal capacity, without affiliation with, sponsorship from, or endorsement by any academic institution or organization.*
+- **Developer:** **Behzad Chaharbakhsh** — [ORCID `0009-0001-7334-3069`](https://orcid.org/0009-0001-7334-3069) · *M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino (Turin, Italy)* (`b.chaharbakhsh@studenti.polito.it` · [GitHub](https://github.com/Behzad-Chaharbakhsh) · [LinkedIn](https://www.linkedin.com/in/behzad-chaharbakhsh))
+- **License:** Copyright (C) 2026 Behzad Chaharbakhsh. Released under the **GNU General Public License v3.0 or later (`GPL-3.0-or-later`)**. See [`LICENSE`](LICENSE) for full terms. *Disclaimer: This is an independent open-source software project developed solely by Behzad Chaharbakhsh in a personal capacity, without official institutional affiliation with, sponsorship from, or endorsement by Politecnico di Torino or any other organization.*
