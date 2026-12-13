@@ -245,10 +245,10 @@ def test_metadata_assets_licensing_permissions_and_untouched_legacy_baseline() -
     cp.optionxform = str  # type: ignore[assignment]
     cp.read_string(meta_raw)
     sec = cp["general"]
-    assert sec["name"] == "Environmental Data Interpolator by BCH"
+    assert sec["name"] == "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
     assert sec["qgisMinimumVersion"] == "3.28"
     assert sec["qgisMaximumVersion"] == "3.99"
-    assert sec["version"] == "1.1.0"
+    assert sec["version"] == "1.2.0"
     assert sec["experimental"] == "False"
     assert sec["deprecated"] == "False"
     assert sec["hasProcessingProvider"] == "True"
@@ -277,6 +277,7 @@ def test_metadata_assets_licensing_permissions_and_untouched_legacy_baseline() -
         "sample/user_positions.kml",
     ):
         assert (PKG_ROOT / rel).is_file() and (PKG_ROOT / rel).stat().st_size > 100
+    assert not (PKG_ROOT / "sample" / "turin_osm_streets_seed.json").exists()
 
     attr_text = (PKG_ROOT / "ATTRIBUTION.md").read_text(encoding="utf-8")
     assert "Behzad Chaharbakhsh" in attr_text

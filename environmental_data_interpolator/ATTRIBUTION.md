@@ -1,20 +1,29 @@
-# Attribution and Contact
+# Attribution and Academic Citation
 
-## Suggested Citation
+## Suggested Citation (APA 7th)
 
-Behzad Chaharbakhsh (2026). *Environmental Data Interpolator by BCH* (Version 1.1.0) [Computer software]. https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
+Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. ORCID: https://orcid.org/0009-0001-7334-3069. https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
 
-## Suggested Acknowledgment
+## Suggested BibTeX
 
-This work used the Environmental Data Interpolator by BCH QGIS plugin developed by Behzad Chaharbakhsh.
+```bibtex
+@software{chaharbakhsh_2026_bch_gnss_refiner,
+  author  = {Chaharbakhsh, Behzad},
+  title   = {{BCH Wearable \& Mobile Sensor GPS/GNSS Scientific Refiner (EDI)}},
+  version = {1.2.0},
+  year    = {2026},
+  url     = {https://plugins.qgis.org/plugins/environmental_data_interpolator/},
+  note    = {Official QGIS Plugin \#7223; ORCID: 0009-0001-7334-3069; https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR}
+}
+```
 
-## Collaboration or Support Contact
-
-For technical questions, collaboration, or feedback, contact the author directly:
+## Author & Contact
 
 - **Behzad Chaharbakhsh**
-- Email: `b.chaharbakhsh@studenti.polito.it`
-- GitHub: https://github.com/Behzad-Chaharbakhsh
-- LinkedIn: https://www.linkedin.com/in/behzad-chaharbakhsh
+- **ORCID iD:** https://orcid.org/0009-0001-7334-3069 (`0009-0001-7334-3069`)
+- **Academic Status:** M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino (Turin, Italy)
+- **Email:** `b.chaharbakhsh@studenti.polito.it`
+- **GitHub:** https://github.com/Behzad-Chaharbakhsh
+- **LinkedIn:** https://www.linkedin.com/in/behzad-chaharbakhsh
 
-*Disclaimer: This is an independent open-source software project developed solely by Behzad Chaharbakhsh in a personal capacity, without affiliation with, sponsorship from, or endorsement by any academic institution or organization.*
+*Disclaimer: This is an independent open-source software project developed solely by Behzad Chaharbakhsh in a personal capacity, without official institutional affiliation with, sponsorship from, or endorsement by Politecnico di Torino, Plume Labs, or any other organization.*

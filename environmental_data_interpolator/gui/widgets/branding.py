@@ -53,6 +53,11 @@ from ...cartography.compat import (
 
 OWNER_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh"
 PLUGIN_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"
+OFFICIAL_QGIS_PLUGIN_URL = "https://plugins.qgis.org/plugins/environmental_data_interpolator/"
+AUTHOR_ORCID_ID = "0009-0001-7334-3069"
+AUTHOR_ORCID_URL = f"https://orcid.org/{AUTHOR_ORCID_ID}"
+PLUGIN_DISPLAY_NAME = "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
+PLUGIN_SHORT_BADGE = "BCH Sensor GPS/GNSS\nScientific Refiner (EDI)"
 
 
 def _color_luminance(col: QColor) -> float:
@@ -144,9 +149,9 @@ class BrandRibbonBanner(QFrame):
     def __init__(
         self,
         plugin_dir: Optional[str | Path] = None,
-        title: str = "Environmental Data Interpolator by BCH",
+        title: str = PLUGIN_DISPLAY_NAME,
         subtitle: str = (
-            "Urban mobile sensor trajectory reconstruction, uncertainty & cartography for QGIS"
+            "Scientific GNSS trajectory refinement, street map-matching & exposure analytics"
         ),
         parent: Optional[QWidget] = None,
     ) -> None:
@@ -163,11 +168,11 @@ class BrandRibbonBanner(QFrame):
             if cand.isValid():
                 self._svg_renderer = cand
         self.setObjectName("ediBrandRibbonBanner")
-        self.setFixedHeight(88)
+        self.setFixedHeight(92)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def paintEvent(self, event: Optional[QPaintEvent]) -> None:  # noqa: N802
-        """Paint gradient ribbon, vector icon plate, and elided typography."""
+        """Paint gradient ribbon, vector icon plate, and auto-fitted multi-line typography."""
         _ = event
         painter = QPainter(self)
         painter.setRenderHint(RENDER_ANTIALIASING, True)
@@ -188,7 +193,7 @@ class BrandRibbonBanner(QFrame):
         painter.drawPath(path)
 
         plate_size = 56.0
-        plate_x = rect.left() + 16.0
+        plate_x = rect.left() + 14.0
         plate_y = rect.center().y() - plate_size / 2.0
         plate_rect = QRectF(plate_x, plate_y, plate_size, plate_size)
         plate_path = QPainterPath()
@@ -197,32 +202,46 @@ class BrandRibbonBanner(QFrame):
         painter.fillPath(plate_path, QBrush(QColor(248, 250, 252, 240)))
 
         if self._svg_renderer is not None and self._svg_renderer.isValid():
-            icon_rect = plate_rect.adjusted(6.0, 6.0, -6.0, -6.0)
+            icon_rect = plate_rect.adjusted(5.0, 5.0, -5.0, -5.0)
             self._svg_renderer.render(painter, icon_rect)
 
-        text_left = plate_rect.right() + 14.0
-        avail_w = max(40, int(rect.right() - text_left - 14.0))
+        text_left = plate_rect.right() + 12.0
+        avail_w = max(40, int(rect.right() - text_left - 12.0))
 
         title_font = QFont(self.font())
-        title_font.setPointSize(11)
         title_font.setWeight(FONT_BOLD)
+        chosen_pt = 10.5
+        for cand_pt in (10.5, 10.0, 9.5, 9.0, 8.6):
+            title_font.setPointSizeF(cand_pt)
+            painter.setFont(title_font)
+            if painter.fontMetrics().horizontalAdvance(self._title) <= avail_w:
+                chosen_pt = cand_pt
+                break
+        else:
+            chosen_pt = 9.0
+        title_font.setPointSizeF(chosen_pt)
         painter.setFont(title_font)
         painter.setPen(QColor("#ffffff"))
-        elided_title = painter.fontMetrics().elidedText(
-            self._title, Qt.TextElideMode.ElideRight, avail_w
-        )
-        title_rect = QRectF(text_left, rect.top() + 16.0, float(avail_w), 26.0)
-        painter.drawText(title_rect, int(ALIGN_LEFT | ALIGN_VCENTER), elided_title)
+
+        if painter.fontMetrics().horizontalAdvance(self._title) <= avail_w:
+            title_rect = QRectF(text_left, rect.top() + 15.0, float(avail_w), 26.0)
+            painter.drawText(title_rect, int(ALIGN_LEFT | ALIGN_VCENTER), self._title)
+            sub_top = rect.top() + 45.0
+        else:
+            wrap_flags = int(ALIGN_LEFT | ALIGN_VCENTER | Qt.TextFlag.TextWordWrap)
+            title_rect = QRectF(text_left, rect.top() + 9.0, float(avail_w), 38.0)
+            painter.drawText(title_rect, wrap_flags, self._title)
+            sub_top = rect.top() + 50.0
 
         sub_font = QFont(self.font())
-        sub_font.setPointSize(9)
+        sub_font.setPointSizeF(8.4)
         sub_font.setWeight(FONT_NORMAL)
         painter.setFont(sub_font)
         painter.setPen(QColor("#dbeafe"))
         elided_sub = painter.fontMetrics().elidedText(
             self._subtitle, Qt.TextElideMode.ElideRight, avail_w
         )
-        sub_rect = QRectF(text_left, rect.top() + 44.0, float(avail_w), 24.0)
+        sub_rect = QRectF(text_left, sub_top, float(avail_w), 22.0)
         painter.drawText(sub_rect, int(ALIGN_LEFT | ALIGN_VCENTER), elided_sub)
         painter.end()
 
@@ -299,6 +318,59 @@ class BrandedProgressBar(QProgressBar):
             painter.setFont(label_font)
             painter.setPen(QColor("#f8fafc"))
             pct_text = self.text() or f"{int(round(ratio * 100.0))}%"
+            painter.drawText(outer, int(ALIGN_CENTER), pct_text)
+
+        painter.end()
+
+
+class SubStepProgressBar(QProgressBar):
+    """Slim secondary sub-stage progress bar rendering active sub-task % beneath the main bar."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setRange(0, 100)
+        self.setValue(0)
+        self.setTextVisible(True)
+        self.setFixedHeight(14)
+
+    def paintEvent(self, event: Optional[QPaintEvent]) -> None:  # noqa: N802
+        """Paint compact rounded sub-stage bar with sky-teal fill and crisp 7pt readout."""
+        _ = event
+        painter = QPainter(self)
+        painter.setRenderHint(RENDER_ANTIALIASING, True)
+        painter.setRenderHint(RENDER_TEXT_ANTIALIASING, True)
+
+        outer = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        radius = min(6.0, outer.height() / 2.0)
+        track_path = QPainterPath()
+        track_path.addRoundedRect(outer, radius, radius)
+        painter.setPen(QPen(QColor("#94a3b8"), 0.8))
+        painter.fillPath(track_path, QBrush(QColor("#1e293b")))
+        painter.drawPath(track_path)
+
+        span = max(1, self.maximum() - self.minimum())
+        ratio = max(0.0, min(1.0, (self.value() - self.minimum()) / float(span)))
+        if ratio > 0.0:
+            fill_w = max(radius * 2.0, outer.width() * ratio)
+            fill_rect = QRectF(outer.left(), outer.top(), min(outer.width(), fill_w), outer.height())
+            fill_path = QPainterPath()
+            fill_path.addRoundedRect(fill_rect, radius, radius)
+            grad = QLinearGradient(outer.topLeft(), outer.topRight())
+            grad.setColorAt(0.0, QColor("#0284c7"))
+            grad.setColorAt(1.0, QColor("#0d9488"))
+            painter.save()
+            painter.setClipPath(track_path)
+            painter.setPen(PEN_NONE)
+            painter.fillPath(fill_path, QBrush(grad))
+            painter.restore()
+
+        if self.isTextVisible():
+            label_font = QFont(self.font())
+            label_font.setPointSizeF(7.0)
+            label_font.setWeight(FONT_DEMIBOLD)
+            painter.setFont(label_font)
+            painter.setPen(QColor("#f1f5f9"))
+            pct_text = f"Sub-step: {int(round(ratio * 100.0))}%"
             painter.drawText(outer, int(ALIGN_CENTER), pct_text)
 
         painter.end()
@@ -425,14 +497,20 @@ def make_width_clamped_scroll(panel: QWidget, parent: Optional[QWidget] = None) 
 
 
 __all__ = [
+    "AUTHOR_ORCID_ID",
+    "AUTHOR_ORCID_URL",
     "BrandRibbonBanner",
     "BrandedProgressBar",
     "ClickableImageLabel",
     "GlassBadge",
+    "OFFICIAL_QGIS_PLUGIN_URL",
     "OWNER_GITHUB_URL",
+    "PLUGIN_DISPLAY_NAME",
     "PLUGIN_GITHUB_URL",
+    "PLUGIN_SHORT_BADGE",
     "ScaledPixmapLabel",
     "StudioShadowPixmapLabel",
+    "SubStepProgressBar",
     "WidthClampedScrollArea",
     "make_width_clamped_scroll",
     "render_svg_to_pixmap",

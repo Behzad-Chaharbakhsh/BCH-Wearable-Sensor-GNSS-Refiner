@@ -1,19 +1,32 @@
 cff-version: 1.2.0
 message: "If you use this software in published work, please cite it using the metadata below."
-title: "Environmental Data Interpolator by BCH"
-version: "1.1.0"
-date-released: "2026-12-01"
+title: "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
+version: "1.2.0"
+date-released: "2026-12-13"
+url: "https://plugins.qgis.org/plugins/environmental_data_interpolator/"
 repository-code: "https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"
 license: "GPL-3.0-or-later"
+keywords:
+  - "QGIS"
+  - "GNSS"
+  - "GPS trajectory refinement"
+  - "map matching"
+  - "Kalman-RTS smoother"
+  - "wearable environmental sensors"
+  - "air quality exposure"
 authors:
   - family-names: "Chaharbakhsh"
     given-names: "Behzad"
     email: "b.chaharbakhsh@studenti.polito.it"
+    orcid: "https://orcid.org/0009-0001-7334-3069"
 preferred-citation:
   type: software
-  title: "Environmental Data Interpolator by BCH"
+  title: "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
   authors:
     - family-names: "Chaharbakhsh"
       given-names: "Behzad"
+      orcid: "https://orcid.org/0009-0001-7334-3069"
   year: 2026
-  version: "1.1.0"
+  version: "1.2.0"
+  url: "https://plugins.qgis.org/plugins/environmental_data_interpolator/"
+  repository-code: "https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR"

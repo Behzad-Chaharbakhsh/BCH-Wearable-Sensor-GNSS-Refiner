@@ -1,14 +1,14 @@
 [general]
-name=Environmental Data Interpolator by BCH
+name=BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)
 qgisMinimumVersion=3.28
 qgisMaximumVersion=3.99
-description=Reconstruct, map-match, cross-validate, and visualize urban mobile environmental sensor trajectories with sparse GNSS fixes.
-version=1.1.0
+description=Scientifically refine, street-lock, map-match, cross-validate, and visualize wearable and mobile sensor GPS/GNSS trajectories in QGIS.
+version=1.2.0
 author=Behzad Chaharbakhsh
 email=b.chaharbakhsh@studenti.polito.it
-about=Environmental Data Interpolator by BCH aligns high-frequency environmental sensor streams with sparse, noisy urban GNSS trajectories, reconstructs missing positions along real OpenStreetMap streets with quantified 95 percent spatial uncertainty, and exports publication-grade maps, charts, and geospatial datasets in QGIS.
-    Supported inputs include Plume Labs Flow / Flow 2, generic air-quality CSVs, KML, GPX, and GeoJSON tracks. Core mathematical methods include Smart AutoPilot parameter inference, automatic OpenStreetMap street-network routing and caching, iterative multipath spike filtering, Stay-Point M-estimator clustering, Space-Time Prism regime classification, Turn-Damped Monotone Cubic Hermite (PCHIP), Adaptive Rauch-Tung-Striebel (RTS) Kalman smoothing, offline PyQGIS road-network and opt-in OSRM Hidden Markov Model (HMM) Viterbi map-matching, conformal uncertainty calibration, and automated spatial cross-validation.
-    Requires only libraries bundled with stock QGIS (no external pip packages required). If you use this software in academic outputs, please cite it via CITATION.cff.
+about=BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) scientifically refines noisy, sparse urban wearable and mobile sensor GPS/GNSS trajectories, snaps pedestrian, cycling, vehicular, and rail legs onto real OpenStreetMap sidewalks, traffic lanes, and surface tracks with quantified 95 percent spatial uncertainty, and exports publication-grade maps, embedded GeoPackage projects, charts, and scientific HTML5 reports in QGIS.
+    Supported inputs include Plume Labs Flow / Flow 2, generic wearable and mobile air-quality or microclimate CSVs, KML, GPX, and GeoJSON tracks. Core mathematical methods include Smart AutoPilot parameter inference, live OpenStreetMap street and rail corridor download/caching, iterative multipath spike peeling, Stay-Point M-estimator clustering, Space-Time Prism regime classification, Turn-Damped Monotone Cubic Hermite (PCHIP), Adaptive Rauch-Tung-Striebel (RTS) Kalman smoothing, Global Hidden Markov Model (HMM) Viterbi map-matching with global right/left-hand sidewalk and lane offsets, conformal uncertainty calibration, and automated spatial cross-validation.
+    Author: Behzad Chaharbakhsh (ORCID: https://orcid.org/0009-0001-7334-3069; M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino). Independent open-source software developed in a personal capacity without institutional sponsorship or endorsement. Requires only libraries bundled with stock QGIS. Please cite via CITATION.cff.
 tracker=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR/issues
 repository=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
 homepage=https://github.com/Behzad-Chaharbakhsh/ENV-DATA-INTERPOLATOR
@@ -18,16 +18,17 @@ deprecated=False
 hasProcessingProvider=True
 category=Vector
 license=GPL-3.0-or-later
-tags=environmental data,air quality,gnss,gps,trajectory,interpolation,map matching,kalman filter,urban planning,mobile sensing
-changelog=1.1.0 - Smart AutoPilot, Auto OpenStreetMap Street Routing & Stationary Hub Cartography:
+tags=gnss,gps,wearable sensors,map matching,kalman filter,trajectory refinement,environmental data,air quality,mobile sensing,urban planning
+changelog=1.2.0 - Scientific GPS/GNSS Refinement, Global Sidewalk & Lane Map-Matching, Embedded GeoPackage Projects & Publication Cartography:
+    - Renamed display identity to BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) while preserving official QGIS plugin package slug environmental_data_interpolator (#7223)
+    - Added global sidewalk, RHT/LHT directional traffic-lane, and surface-rail vs underground-tunnel HMM map-matching with zero building crossings
+    - Added raw_latitude, raw_longitude, raw_gps_accuracy_m, refinement_shift_m, refinement_status, and scientific_method provenance columns to refined exports
+    - Embedded full QGIS project XML (qgis_projects) and default layer_styles directly inside exported GeoPackage (.gpkg) bundles
+    - Added hard vector SVG map-frame clipping, complete multi-map ZIP exports with sparklines and Raw GPS vs Refined diagnostic plates, 4-zone readable kinematics charts, and live dual-stage OpenStreetMap download progress
+    - Added author ORCID (0009-0001-7334-3069) and one-click BibTeX / APA academic citation tools
+    1.1.0 - Smart AutoPilot, Auto OpenStreetMap Street Routing & Stationary Hub Cartography:
     - Added Smart AutoPilot to infer sensor cadence automatically and hold multi-hour stationary stays without manual parameter tuning
-    - Added automatic OpenStreetMap street-network download and caching via Overpass API so reconstructed urban walks follow real streets rather than cutting through buildings
-    - Enabled automatic regional metric Project & Canvas CRS setup (e.g. EPSG:32632 for Turin) to prevent tilted/squashed geographic maps
-    - Added proportional Stationary Dwell Hub bullseye markers, vector callout badges (duration, record count, mean, peak), and dwell_hubs exposure surface
-    - Kept 95 percent Positional Uncertainty Ellipses generated in GeoPackage and Layer Tree while hidden by default for clutter-free publication maps
+    - Added automatic OpenStreetMap street-network download and caching via Overpass API
+    - Enabled automatic regional metric Project & Canvas CRS setup and proportional Stationary Dwell Hub callout badges
     1.0.0 - Official QGIS Plugin Repository release:
-    - Added WGS84 ellipsoidal geodesy and antimeridian/polar-safe local Transverse Mercator and UTM projections
-    - Added GNSS multipath spike filter, Stay-Point clustering, and 5-regime Space-Time Prism classifier
-    - Added Turn-Damped Monotone Hermite (PCHIP), Adaptive Kalman-RTS smoother, and Global HMM Viterbi map-matching (offline PyQGIS road layer and opt-in multi-profile OSRM)
-    - Added conformal 95 percent uncertainty ellipses and automated LOOCV and block-holdout spatial cross-validation
-    - Added Processing Toolbox provider, 6-layer publication cartography, ToS-compliant basemaps, vector PDF/SVG/PNG layouts, scientific charts, and standalone HTML5 report
+    - Initial release with WGS84 geodesy, multipath spike filter, PCHIP, Kalman-RTS, HMM map-matching, conformal 95 percent ellipses, Processing provider, and publication layouts

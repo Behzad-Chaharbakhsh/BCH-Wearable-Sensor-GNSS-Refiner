@@ -5,12 +5,15 @@
 from __future__ import annotations
 
 import html
+import math
 from pathlib import Path
+import time
 from typing import TYPE_CHECKING, Optional
 
+import numpy as np
 from qgis.core import Qgis, QgsProject, QgsVectorLayer, QgsWkbTypes
 from qgis.PyQt import sip
-from qgis.PyQt.QtCore import QEvent
+from qgis.PyQt.QtCore import QEvent, QTimer
 from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -29,14 +32,19 @@ from qgis.PyQt.QtWidgets import (
 
 from ...cartography.compat import is_layer_alive, is_project_alive
 from ...core.io_handlers import write_merged_csv, write_merged_geojson
-from ...core.models import EngineOptions, MergeResult, ValidationReport
+from ...core.models import (
+    EngineOptions,
+    MergeResult,
+    ValidationReport,
+    describe_scientific_method,
+)
 from ...core.tasks import (
     guard_gui_export_path,
     safe_qsettings_bool,
     safe_qsettings_float,
     safe_qsettings_str,
 )
-from ..widgets.branding import BrandedProgressBar, resolve_panel_theme
+from ..widgets.branding import BrandedProgressBar, SubStepProgressBar, resolve_panel_theme
 
 if TYPE_CHECKING:
     from ..dock_widget import EnvDataInterpolatorDock
@@ -58,12 +66,17 @@ GEOJSON_EXPORT_ITEMS: tuple[tuple[str, str], ...] = (
 )
 
 _GENERATED_GROUP_MARKERS: tuple[str, ...] = (
+    "raw gps",
     "observed gps anchors",
     "sensor measurements",
     "directional trajectory segments",
     "95% positional uncertainty",
     "urban exposure surface",
     "reference kml/gpx trajectory",
+    "sampling regime classification",
+    "positional confidence score",
+    "travel & mobility mode",
+    "trajectory reconstruction method",
 )
 
 
@@ -77,6 +90,9 @@ class MergeTab(QWidget):
     ) -> None:
         super().__init__(parent)
         self.dock = dock
+        self._sub_stage_started_mono: float = 0.0
+        self._sub_stage_base_text: str = ""
+        self._sub_stage_is_network: bool = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 10, 10)
@@ -243,8 +259,20 @@ class MergeTab(QWidget):
         self.merge_progress_bar = BrandedProgressBar(self.dock.plugin_dir, run_group)
         self.merge_status_label = QLabel("Ready to reconstruct trajectory.", run_group)
         self.merge_status_label.setWordWrap(True)
-        self.merge_status_label.setMinimumHeight(20)
-        self.merge_status_label.setContentsMargins(1, 1, 1, 2)
+        self.merge_status_label.setMinimumHeight(18)
+        self.merge_status_label.setContentsMargins(1, 1, 1, 1)
+
+        self.merge_sub_progress_bar = SubStepProgressBar(run_group)
+        self.merge_sub_status_label = QLabel("Sub-step: Idle", run_group)
+        self.merge_sub_status_label.setWordWrap(True)
+        self.merge_sub_status_label.setMinimumHeight(18)
+        self.merge_sub_status_label.setContentsMargins(1, 0, 1, 2)
+
+        self._sub_ticker = QTimer(self)
+        self._sub_ticker.setInterval(450)
+        self._sub_ticker.timeout.connect(self._on_sub_ticker_tick)
+        self.dock._owned_timers.append(self._sub_ticker)
+
         self.merge_summary_text = QTextBrowser(run_group)
         self.merge_summary_text.setReadOnly(True)
         self.merge_summary_text.setMinimumHeight(240)
@@ -252,9 +280,11 @@ class MergeTab(QWidget):
             "Click 'Run Merge' to clean your data, reconstruct missing GPS locations, "
             "and view a compact before/after summary card here."
         )
-        run_layout.setSpacing(6)
+        run_layout.setSpacing(5)
         run_layout.addWidget(self.merge_progress_bar)
         run_layout.addWidget(self.merge_status_label)
+        run_layout.addWidget(self.merge_sub_progress_bar)
+        run_layout.addWidget(self.merge_sub_status_label)
         run_layout.addWidget(self.merge_summary_text, 1)
 
         exp_row = QHBoxLayout()
@@ -305,6 +335,8 @@ class MergeTab(QWidget):
                 if not is_layer_alive(lyr, project) or not isinstance(lyr, QgsVectorLayer):
                     continue
                 if QgsWkbTypes.geometryType(lyr.wkbType()) != Qgis.GeometryType.Line:
+                    continue
+                if str(lyr.customProperty("edi/generated_layer", "") or "") == "1":
                     continue
                 low_name = lyr.name().strip().lower()
                 if any(marker in low_name for marker in _GENERATED_GROUP_MARKERS):
@@ -452,6 +484,48 @@ class MergeTab(QWidget):
         ):
             self.refresh_theme_styles()
 
+    def update_sub_progress(self, message: str, sub_pct: int) -> None:
+        """Update secondary sub-stage bar & label, activating live elapsed-time ticker on network waits."""
+        if sip.isdeleted(self) or sip.isdeleted(self.merge_sub_progress_bar):
+            return
+        clamped = max(0, min(100, int(sub_pct)))
+        self.merge_sub_progress_bar.setValue(clamped)
+        txt = str(message or "").strip()
+        if txt:
+            low = txt.lower()
+            is_net_wait = ("downloading openstreetmap" in low or "querying osrm" in low) and clamped < 82
+            if txt != self._sub_stage_base_text:
+                self._sub_stage_base_text = txt
+                self._sub_stage_started_mono = time.monotonic()
+            self._sub_stage_is_network = is_net_wait
+            self._set_styled_sub_label(txt)
+            if is_net_wait and not self._sub_ticker.isActive():
+                self._sub_ticker.start()
+            elif not is_net_wait and self._sub_ticker.isActive():
+                self._sub_ticker.stop()
+
+    def _set_styled_sub_label(self, text: str) -> None:
+        if sip.isdeleted(self.merge_sub_status_label):
+            return
+        win_t = resolve_panel_theme(self, use_base_role=False)
+        esc = html.escape(text)
+        self.merge_sub_status_label.setText(
+            f"<span style='font-size:7.6pt; color:{win_t['hint_accent']};'>&#9656; {esc}</span>"
+        )
+
+    def _on_sub_ticker_tick(self) -> None:
+        if sip.isdeleted(self) or not self._sub_stage_is_network:
+            if not sip.isdeleted(self) and self._sub_ticker.isActive():
+                self._sub_ticker.stop()
+            return
+        elapsed = max(0.0, time.monotonic() - self._sub_stage_started_mono)
+        cur_v = self.merge_sub_progress_bar.value()
+        if cur_v < 76:
+            # Gentle asymptotic creep during server-side Overpass spatial query execution
+            target_v = min(76, max(cur_v, int(18 + 56.0 * (1.0 - math.exp(-elapsed / 12.0)))))
+            self.merge_sub_progress_bar.setValue(target_v)
+        self._set_styled_sub_label(f"{self._sub_stage_base_text} [{elapsed:.1f}s elapsed]")
+
     def set_busy_state(self, busy: bool, status_text: str = "") -> None:
         """Toggle Run / Cancel button enablement while a background QgsTask is active."""
         if sip.isdeleted(self) or sip.isdeleted(self.run_merge_button):
@@ -461,6 +535,17 @@ class MergeTab(QWidget):
             self.run_cv_button.setEnabled(not busy)
         if not sip.isdeleted(self.cancel_task_button):
             self.cancel_task_button.setEnabled(busy)
+        if busy:
+            self._sub_stage_started_mono = time.monotonic()
+            self._sub_stage_base_text = "Initializing background worker..."
+            self._sub_stage_is_network = False
+            if not sip.isdeleted(self.merge_sub_progress_bar):
+                self.merge_sub_progress_bar.setValue(5)
+            self._set_styled_sub_label("Initializing background worker...")
+        else:
+            self._sub_stage_is_network = False
+            if self._sub_ticker.isActive():
+                self._sub_ticker.stop()
         if status_text and not sip.isdeleted(self.merge_status_label):
             self.merge_status_label.setText(status_text)
 
@@ -547,7 +632,6 @@ class MergeTab(QWidget):
             else f"RMSE: {cv_report.best_rmse_m:.1f} m"
         )
 
-        # Pick concise representative rows (prefer LOOCV rows first, up to 5 rows)
         loocv_rows = [m for m in cv_report.metrics if m.holdout_mode == "loocv"]
         disp_metrics = loocv_rows[:5] if loocv_rows else list(cv_report.metrics[:5])
         row_html: list[str] = []
@@ -596,7 +680,7 @@ class MergeTab(QWidget):
         result: Optional[MergeResult],
         cv_report: Optional[ValidationReport],
     ) -> str:
-        """Render compact, modern dashboard summary card & tables sized cleanly for High-DPI."""
+        """Render compact, modern dashboard summary card & tables updating visibly per run/model."""
         t = resolve_panel_theme(self.merge_summary_text, use_base_role=True)
         bdr = t["tbl_border"]
         font_stack = "'Segoe UI', Inter, Calibri, 'DejaVu Sans', sans-serif"
@@ -615,10 +699,6 @@ class MergeTab(QWidget):
             f"line-height:1.32; color:{t['text']};\">"
         ]
 
-        # Put Cross-Validation card FIRST at the top so the user sees it immediately!
-        if cv_report is not None:
-            blocks.append(self._build_cv_card_html(cv_report, t))
-
         if result is not None:
             d = result.diagnostics
             total_m = max(1, d.total_measures_dedup)
@@ -632,20 +712,52 @@ class MergeTab(QWidget):
                 if d.detected_projected_epsg is not None
                 else "Auto Local Metric"
             )
+
+            run_no = int(getattr(self.dock, "merge_run_count", 0) or 1)
+            run_ts = str(getattr(self.dock, "last_merge_time_str", "") or "")
+            meth_lbl = html.escape(
+                str(getattr(self.dock, "last_merge_method_label", "") or self.interpolation_method_combo.currentText())
+            )
+            rout_lbl = html.escape(
+                str(getattr(self.dock, "last_merge_routing_label", "") or self.routing_combo.currentText())
+            )
+            run_badge = f"Run #{run_no}" + (f" ({run_ts})" if run_ts else "")
+
+            resolved_recs = [
+                r for r in result.records if r.latitude is not None and r.longitude is not None
+            ]
+            confs = [float(r.confidence_score) for r in resolved_recs]
+            r95s = [
+                float(r.uncertainty_radius_95_m)
+                for r in resolved_recs
+                if r.uncertainty_radius_95_m is not None and math.isfinite(float(r.uncertainty_radius_95_m))
+            ]
+            shifts = [
+                float(r.refinement_shift_m)
+                for r in resolved_recs
+                if r.refinement_shift_m is not None and math.isfinite(float(r.refinement_shift_m))
+            ]
+            mean_conf_str = f"{float(np.mean(confs)):.1f}%" if confs else "N/A"
+            med_r95_str = f"{float(np.median(r95s)):.1f} m" if r95s else "N/A"
+            med_shift_str = f"{float(np.median(shifts)):.1f} m" if shifts else "0.0 m"
+
             blocks.append(
                 f"<div style='background-color:{t['banner_bg']}; color:{t['banner_fg']}; "
                 "padding:5px 8px; border-radius:5px; margin-bottom:6px;'>"
-                f"<b style='font-size:8.5pt;'>&#10003; Mapped {d.resolved_count:,} of "
+                f"<b style='font-size:8.5pt;'>&#10003; [{html.escape(run_badge)}] Refined {d.resolved_count:,} of "
                 f"{d.total_measures_dedup:,} Sensor Readings ({pct:.1f}% Coverage)</b><br/>"
                 f"<span style='color:{t['banner_sub']}; font-size:7.5pt;'>"
-                f"Regional CRS: <b>{crs_txt}</b> &middot; "
-                f"Stay Spots: <b>{d.dwell_clusters_found:,}</b> &middot; "
-                f"Street Segments: <b>{len(result.segments):,}</b></span></div>"
+                f"Model: <b>{meth_lbl}</b> &middot; Routing: <b>{rout_lbl}</b><br/>"
+                f"Mean Confidence: <b>{mean_conf_str}</b> &middot; Median R95: <b>{med_r95_str}</b> &middot; "
+                f"Median Shift: <b>{med_shift_str}</b> &middot; CRS: <b>{crs_txt}</b></span></div>"
             )
+
+            if cv_report is not None:
+                blocks.append(self._build_cv_card_html(cv_report, t))
 
             # Table 1: Input Data & Automatic Quality Cleaning
             blocks.append(
-                f"<div style='margin:4px 0 2px 0; color:{t['h4']}; "
+                f"<div style='margin:6px 0 2px 0; color:{t['h4']}; "
                 "font-weight:bold; font-size:8pt;'>"
                 "1. Input Data &amp; Automatic Quality Cleaning</div>"
                 "<table width='100%' cellspacing='0' cellpadding='0' style='border-collapse:collapse;'>"
@@ -656,13 +768,41 @@ class MergeTab(QWidget):
                 f"{d.duplicates_removed:,} dupes &amp; {d.sentinel_zeros_masked:,} warm-up "
                 "<code>AQI=0</code> cleaned)</span></td></tr>"
                 f"<tr style='background-color:{t['tbl_alt_bg']};'>"
-                f"<td style='{td_l}'><b>Phone GPS</b></td>"
-                f"<td style='{td_l}'><b>{d.clean_positions_used:,}</b> clean points "
+                f"<td style='{td_l}'><b>Raw GPS</b></td>"
+                f"<td style='{td_l}'><b>{d.clean_positions_used:,}</b> clean anchors "
                 f"<span style='color:{t['muted']};'>(from {d.total_positions_raw:,}; "
-                f"{d.multipath_outliers_flagged:,} noisy jumps removed)</span></td></tr></table>"
+                f"{d.multipath_outliers_flagged:,} multipath spikes removed)</span></td></tr></table>"
             )
 
-            # Table 2: How Sensor Locations Were Reconstructed
+            # Table 2: Active Scientific Methods Breakdown (changes visibly whenever model/routing changes!)
+            meth_counts = dict(d.method_counts)
+            if not meth_counts and result.records:
+                for r in result.records:
+                    meth_counts[r.location_method] = meth_counts.get(r.location_method, 0) + 1
+            meth_rows: list[str] = []
+            for idx_m, (m_key, m_cnt) in enumerate(
+                sorted(meth_counts.items(), key=lambda kv: (-int(kv[1]), str(kv[0])))
+            ):
+                if m_key == "unresolved" or int(m_cnt) <= 0:
+                    continue
+                alt_bg = f" style='background-color:{t['tbl_alt_bg']};'" if idx_m % 2 == 1 else ""
+                sci_lbl = html.escape(describe_scientific_method("", str(m_key)))
+                meth_rows.append(
+                    f"<tr{alt_bg}><td style='{td_l}'><b>{sci_lbl}</b></td>"
+                    f"<td style='{td_r}'>{int(m_cnt):,}</td></tr>"
+                )
+            if meth_rows:
+                blocks.append(
+                    f"<div style='margin:6px 0 2px 0; color:{t['h4']}; "
+                    "font-weight:bold; font-size:8pt;'>"
+                    "2. How Sensor Locations Were Reconstructed (Active Scientific Methods)</div>"
+                    "<table width='100%' cellspacing='0' cellpadding='0' style='border-collapse:collapse;'>"
+                    f"<tr><th style='{th_style}'>Scientific Algorithm</th>"
+                    f"<th style='{th_style}; text-align:right;'>Rows</th></tr>"
+                    f"{''.join(meth_rows)}</table>"
+                )
+
+            # Table 3: Spatio-Temporal Sampling Regimes
             extra_bound_row = (
                 f"<tr><td style='{td_l}'><b>Held at Nearest Anchor</b> "
                 f"<span style='color:{t['muted']}; font-size:7.5pt;'>(coarse gap hold)</span></td>"
@@ -673,25 +813,26 @@ class MergeTab(QWidget):
             blocks.append(
                 f"<div style='margin:6px 0 2px 0; color:{t['h4']}; "
                 "font-weight:bold; font-size:8pt;'>"
-                "2. How Sensor Locations Were Reconstructed</div>"
+                "3. Sampling Regimes &amp; Stay Hubs</div>"
                 "<table width='100%' cellspacing='0' cellpadding='0' style='border-collapse:collapse;'>"
-                f"<tr><th style='{th_style}'>Reconstruction Type</th>"
+                f"<tr><th style='{th_style}'>Regime</th>"
                 f"<th style='{th_style}; text-align:right;'>Rows</th></tr>"
-                f"<tr><td style='{td_l}'><b>Direct GPS Match</b> "
+                f"<tr><td style='{td_l}'><b>Direct GNSS Co-Match</b> "
                 f"<span style='color:{t['muted']}; font-size:7.5pt;'>(co-recorded)</span></td>"
                 f"<td style='{td_r}'>{exact_n:,}</td></tr>"
                 f"<tr style='background-color:{t['tbl_alt_bg']};'>"
-                f"<td style='{td_l}'><b>Stationary Stay Spots</b> "
+                f"<td style='{td_l}'><b>Stationary Stay Hubs</b> "
                 f"<span style='color:{t['muted']}; font-size:7.5pt;'>({d.dwell_clusters_found:,} "
-                "indoor/desk stays)</span></td>"
+                "stays)</span></td>"
                 f"<td style='{td_r}'>{dwell_n:,}</td></tr>"
-                f"<tr><td style='{td_l}'><b>Street Route Interpolated</b> "
-                f"<span style='color:{t['muted']}; font-size:7.5pt;'>(between GPS fixes)</span></td>"
+                f"<tr><td style='{td_l}'><b>Transit Reconstructed</b> "
+                f"<span style='color:{t['muted']}; font-size:7.5pt;'>({len(result.segments):,} "
+                "segments)</span></td>"
                 f"<td style='{td_r}'>{transit_n:,}</td></tr>"
                 f"{extra_bound_row}"
                 f"<tr style='background-color:{t['tbl_alt_bg']};'>"
-                f"<td style='{td_l}'><b>Unassigned Gaps</b> "
-                f"<span style='color:{t['muted']}; font-size:7.5pt;'>(GPS off, kept blank)</span></td>"
+                f"<td style='{td_l}'><b>Unassigned Long Gaps</b> "
+                f"<span style='color:{t['muted']}; font-size:7.5pt;'>(GPS off / subway tunnel)</span></td>"
                 f"<td style='{td_r}'>{d.unresolved_count:,}</td></tr></table>"
             )
 
@@ -700,6 +841,8 @@ class MergeTab(QWidget):
                 "<b>Next:</b> Open <b>QGIS</b> tab &rarr; click "
                 "<b>Add Trajectory Layers to Map</b>.</div>"
             )
+        elif cv_report is not None:
+            blocks.append(self._build_cv_card_html(cv_report, t))
 
         blocks.append("</div>")
         return "".join(blocks)
@@ -709,14 +852,17 @@ class MergeTab(QWidget):
         result: Optional[MergeResult],
         cv_report: Optional[ValidationReport],
     ) -> None:
-        """Render rich HTML summary into merge_summary_text and scroll to top."""
+        """Render rich HTML summary into merge_summary_text, forcing immediate refresh & top scroll."""
         if result is None and cv_report is None:
             self.merge_summary_text.clear()
             return
-        self.merge_summary_text.setHtml(self.format_diagnostics_html(result, cv_report))
+        html_doc = self.format_diagnostics_html(result, cv_report)
+        self.merge_summary_text.clear()
+        self.merge_summary_text.setHtml(html_doc)
         vbar = self.merge_summary_text.verticalScrollBar()
         if vbar is not None:
             vbar.setValue(0)
+        self.merge_summary_text.viewport().update()
 
     def export_csv(self, path: Optional[str | Path] = None) -> Optional[Path]:
         """Export reconstructed MergeResult records to a typed UTF-8 CSV file."""
@@ -729,13 +875,15 @@ class MergeTab(QWidget):
             self.dock._notify_warning("Run Merge before exporting CSV.")
             return None
         if not explicit:
-            default_p = str(Path(self.dock._default_export_dir()) / "merged_environmental_data.csv")
+            default_p = self.dock.suggested_export_path("refined_locations", "csv")
             selected, _ = QFileDialog.getSaveFileName(
-                self, "Export Merged CSV", default_p, "CSV files (*.csv)"
+                self, "Export Scientifically Refined CSV", default_p, "CSV files (*.csv)"
             )
             if not selected:
                 return None
             checked = guard_gui_export_path(self.dock, Path(selected), "CSV", explicit=False)
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return None
         rows = write_merged_csv(checked, self.dock.merge_result)
@@ -770,15 +918,15 @@ class MergeTab(QWidget):
             else default_kind
         )
         if not explicit:
-            default_p = str(
-                Path(self.dock._default_export_dir()) / f"trajectory_{kind}.geojson"
-            )
+            default_p = self.dock.suggested_export_path(f"refined_{kind}", "geojson")
             selected, _ = QFileDialog.getSaveFileName(
                 self, "Export RFC 7946 GeoJSON", default_p, "GeoJSON files (*.geojson *.json)"
             )
             if not selected:
                 return None
             checked = guard_gui_export_path(self.dock, Path(selected), "GeoJSON", explicit=False)
+            if checked is not None:
+                self.dock.remember_export_path(checked)
         if checked is None:
             return None
         count = write_merged_geojson(checked, self.dock.merge_result, layer_kind=kind)

@@ -321,7 +321,7 @@ def test_full_column_float_fidelity_fid_collision_and_gpkg_style_persistence(tmp
             ).fetchall()
             styled_tables = {r[0] for r in rows}
             assert {
-                "observed_gps_anchors",
+                "raw_gps",
                 "sensor_measurements",
                 "trajectory_segments",
                 "uncertainty_ellipses",
@@ -608,7 +608,7 @@ def test_real_turin_sample_6_layer_cartography_integration() -> None:
         )
         assert len(bundle.all_layers()) == 6
         assert bundle.points_layer.featureCount() == result.diagnostics.resolved_count
-        assert bundle.anchors_layer.featureCount() == len(result.clean_positions)
+        assert bundle.anchors_layer.featureCount() == len(result.clean_positions) + len(result.flagged_outliers)
         assert bundle.routes_layer.featureCount() >= len(result.segments)
         assert bundle.uncertainty_layer.featureCount() > 0
         assert bundle.surface_layer.featureCount() > 0
@@ -1605,7 +1605,7 @@ def test_reserved_case_colliding_and_persian_unicode_columns_sync(tmp_path: Path
 
             # C11-01: Styling sensor "Value" (500..1400) updates points, routes, AND surface
             apply_publication_symbology(bundle, res, field_name="Value", classes=5)
-            exp_surf_val_hi = 1350.0 if surf_mode == "corridor_ribbon" else 1400.0
+            exp_surf_val_hi = 1400.0
             assert bundle.points_layer.renderer().ranges()[-1].upperValue() == pytest.approx(1400.0)
             assert bundle.routes_layer.renderer().ranges()[-1].upperValue() == pytest.approx(1400.0)
             assert bundle.surface_layer.renderer().ranges()[-1].upperValue() == pytest.approx(exp_surf_val_hi)
@@ -1712,7 +1712,7 @@ def test_reserved_case_colliding_and_persian_unicode_columns_sync(tmp_path: Path
             use_who_bands=False,
             dpi=150,
         )
-        assert exported_n == len(res.numeric_fields) == 6
+        assert exported_n == len(res.numeric_fields) + 4 == 10
         with zipfile.ZipFile(zip_out, "r") as zf:
             all_svgs = [zf.read(m).decode("utf-8") for m in zf.namelist()]
         assert any("Sensor Measurements [Value]" in s and "1400.00" in s for s in all_svgs)

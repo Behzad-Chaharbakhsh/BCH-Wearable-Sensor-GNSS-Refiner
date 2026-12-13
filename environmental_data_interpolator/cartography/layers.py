@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path, PurePosixPath
+import re
 from typing import Optional, Sequence
 import zipfile
 
@@ -27,6 +28,7 @@ from qgis.core import (
     QgsMessageLog,
     QgsPointXY,
     QgsProject,
+    QgsRectangle,
     QgsVectorFileWriter,
     QgsVectorLayer,
     QgsWkbTypes,
@@ -62,6 +64,7 @@ from .compat import (
     make_qgs_field,
 )
 from .symbology import (
+    _find_indoor_jitter_segment_ids,
     apply_publication_symbology,
     pick_default_target_field,
     summarize_stationary_hubs,
@@ -107,9 +110,16 @@ def _normalize_surface_mode(surface_mode: str) -> str:
         return "none"
     if tok in {"hex_grid", "hex", "hexagonal", "hexagon"}:
         return "hex_grid"
-    if tok in {"corridor_ribbon", "corridor", "ribbon", "street_corridor"}:
-        return "corridor_ribbon"
-    if tok in {"dwell_hubs", "stationary_hubs", "hub_rings", "stationary_dwell_hubs"}:
+    if tok in {
+        "dwell_hubs",
+        "stationary_hubs",
+        "hub_rings",
+        "stationary_dwell_hubs",
+        "corridor_ribbon",
+        "corridor",
+        "ribbon",
+        "street_corridor",
+    }:
         return "dwell_hubs"
     if tok in {
         "extruded_25d",
@@ -167,8 +177,12 @@ def _create_memory_layer(
     display_name: str,
     field_specs: Sequence[tuple[str, str]],
     aliases: Optional[dict[str, str]] = None,
+    layer_role: str = "",
 ) -> QgsVectorLayer:
     lyr = QgsVectorLayer(f"{geom_spec}?crs=EPSG:4326", display_name, "memory")
+    lyr.setCustomProperty("edi/generated_layer", "1")
+    if layer_role:
+        lyr.setCustomProperty("edi/layer_role", layer_role)
     prov = lyr.dataProvider()
     if prov is None:
         raise RuntimeError(f"Failed to initialize memory data provider for {display_name!r}.")
@@ -194,12 +208,23 @@ def _build_anchors_layer(result: MergeResult) -> QgsVectorLayer:
         ("accuracy_m", "double"),
         ("speed_mps", "double"),
         ("altitude_m", "double"),
+        ("is_outlier", "int"),
+        ("outlier_reason", "string"),
     ]
-    lyr = _create_memory_layer("Point", "Observed GPS Anchors", specs)
+    lyr = _create_memory_layer("Point", "Raw GPS", specs, layer_role="anchors")
     fields: QgsFields = lyr.fields()
     feats: list[QgsFeature] = []
 
-    for idx, pos in enumerate(result.clean_positions, start=1):
+    seen_keys: set[tuple[int, float]] = set()
+    combined_raw = sorted(
+        [*result.clean_positions, *result.flagged_outliers],
+        key=lambda p: (float(p.timestamp), int(p.source_row)),
+    )
+    for pos in combined_raw:
+        dedup_key = (int(pos.source_row), round(float(pos.timestamp), 4))
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
         lon = float(pos.longitude)
         lat = float(pos.latitude)
         if not is_valid_lon_lat(lon, lat):
@@ -208,7 +233,7 @@ def _build_anchors_layer(result: MergeResult) -> QgsVectorLayer:
         feat.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(lon, lat)))
         dt_txt = str(pos.datetime_utc) if pos.datetime_utc else _safe_utc_str(pos.timestamp)
         attrs = [
-            coerce_qgs_attribute(idx, "int"),
+            coerce_qgs_attribute(len(feats) + 1, "int"),
             coerce_qgs_attribute(pos.source_row, "int"),
             coerce_qgs_attribute(pos.timestamp, "double"),
             coerce_qgs_attribute(dt_txt, "string"),
@@ -217,6 +242,8 @@ def _build_anchors_layer(result: MergeResult) -> QgsVectorLayer:
             coerce_qgs_attribute(pos.accuracy_m, "double"),
             coerce_qgs_attribute(pos.speed_mps, "double"),
             coerce_qgs_attribute(pos.altitude_m, "double"),
+            coerce_qgs_attribute(1 if bool(pos.is_outlier) else 0, "int"),
+            coerce_qgs_attribute(str(pos.outlier_reason or ""), "string"),
         ]
         feat.setAttributes(attrs)
         feats.append(feat)
@@ -439,6 +466,14 @@ def _build_uncertainty_layer(result: MergeResult) -> QgsVectorLayer:
     fields = lyr.fields()
     feats: list[QgsFeature] = []
 
+    # Dissolve ellipses globally into two disjoint confidence-corridor tiers (0 pairwise polygon overlaps).
+    tier_records: dict[int, list[tuple[MergedRecord, float, float, list[QgsGeometry]]]] = {
+        0: [],  # Core confidence corridor (semi_major <= 120 m)
+        1: [],  # Extended gap confidence corridor (semi_major > 120 m, visually bounded to 210 m)
+    }
+    dedup_seen: set[tuple[int, int, int, int]] = set()
+    max_visual_semi_m = 210.0
+
     for rec in result.records:
         if rec.latitude is None or rec.longitude is None:
             continue
@@ -475,26 +510,41 @@ def _build_uncertainty_layer(result: MergeResult) -> QgsVectorLayer:
         semi_major = max(sig_a, sig_c) * scale_to_95
         semi_minor = min(sig_a, sig_c) * scale_to_95
 
+        should_cap_blimp = len(result.records) >= 50 or (
+            rec.gap_seconds is not None
+            and math.isfinite(float(rec.gap_seconds))
+            and float(rec.gap_seconds) > 240.0
+        )
+        vis_scale = (
+            scale_to_95 * (max_visual_semi_m / semi_major)
+            if (should_cap_blimp and semi_major > max_visual_semi_m)
+            else scale_to_95
+        )
+        tier_idx = 0 if semi_major <= 120.0 else 1
+
+        dedup_tok = (
+            tier_idx,
+            int(round(lat * 14000.0)),
+            int(round(lon * 14000.0)),
+            int(round(min(semi_major, max_visual_semi_m) * 0.5)),
+        )
+        if dedup_tok in dedup_seen:
+            continue
+        dedup_seen.add(dedup_tok)
+
         rings = uncertainty_ellipse_polygons(
             lat=lat,
             lon=lon,
             sigma_along_m=sig_a,
             sigma_cross_m=sig_c,
             azimuth_deg=float(rec.azimuth_deg),
-            scale_to_95=scale_to_95,
-            n_vertices=36,
+            scale_to_95=vis_scale,
+            n_vertices=28,
         )
         if not rings:
             continue
 
-        row_dict = rec.to_row_dict(ordered_cols)
-        row_dict["semi_major_95_m"] = semi_major
-        row_dict["semi_minor_95_m"] = semi_minor
-        attrs = [
-            coerce_qgs_attribute(row_dict.get(logical_col), fk)
-            for logical_col, _, fk in col_plan
-        ]
-
+        rec_geoms: list[QgsGeometry] = []
         for ring in rings:
             if len(ring) < 4:
                 continue
@@ -504,10 +554,89 @@ def _build_uncertainty_layer(result: MergeResult) -> QgsVectorLayer:
                 continue
             if not geom.isGeosValid():
                 geom = geom.makeValid()
-            feat = QgsFeature(fields)
-            feat.setGeometry(geom)
-            feat.setAttributes(attrs)
-            feats.append(feat)
+            if not geom.isNull() and not geom.isEmpty():
+                rec_geoms.append(geom)
+        if rec_geoms:
+            tier_records[tier_idx].append((rec, semi_major, semi_minor, rec_geoms))
+
+    def _dissolve_hemisphere_safe(geoms: list[QgsGeometry]) -> list[QgsGeometry]:
+        if not geoms:
+            return []
+        xs = [g.boundingBox().center().x() for g in geoms]
+        if max(xs) - min(xs) > 180.0:
+            groups = [
+                [g for g in geoms if g.boundingBox().center().x() >= 0.0],
+                [g for g in geoms if g.boundingBox().center().x() < 0.0],
+            ]
+        else:
+            groups = [geoms]
+        out_unions: list[QgsGeometry] = []
+        for grp in groups:
+            if not grp:
+                continue
+            u = grp[0] if len(grp) == 1 else QgsGeometry.unaryUnion(grp)
+            if u is None or u.isNull() or u.isEmpty():
+                continue
+            if not u.isGeosValid():
+                u = u.makeValid()
+            if not u.isNull() and not u.isEmpty():
+                out_unions.append(u)
+        return out_unions
+
+    core_unions = _dissolve_hemisphere_safe(
+        [g for _, _, _, gs in tier_records[0] for g in gs]
+    )
+    core_combined = (
+        (core_unions[0] if len(core_unions) == 1 else QgsGeometry.unaryUnion(core_unions))
+        if core_unions
+        else None
+    )
+
+    for tier_idx in (0, 1):
+        items = tier_records[tier_idx]
+        if not items:
+            continue
+        rep_rec, _, _, _ = items[len(items) // 2]
+        med_major = float(np.median([it[1] for it in items]))
+        med_minor = float(np.median([it[2] for it in items]))
+        row_dict = rep_rec.to_row_dict(ordered_cols)
+        row_dict["semi_major_95_m"] = med_major
+        row_dict["semi_minor_95_m"] = med_minor
+        attrs = [
+            coerce_qgs_attribute(row_dict.get(logical_col), fk)
+            for logical_col, _, fk in col_plan
+        ]
+
+        tier_unions = (
+            core_unions
+            if tier_idx == 0
+            else _dissolve_hemisphere_safe([g for _, _, _, gs in items for g in gs])
+        )
+        for unioned in tier_unions:
+            work_g = unioned
+            if (
+                tier_idx == 1
+                and core_combined is not None
+                and not core_combined.isNull()
+                and not core_combined.isEmpty()
+                and work_g.intersects(core_combined)
+            ):
+                diff_g = work_g.difference(core_combined)
+                if diff_g is not None and not diff_g.isNull() and not diff_g.isEmpty():
+                    work_g = diff_g if diff_g.isGeosValid() else diff_g.makeValid()
+            if work_g is None or work_g.isNull() or work_g.isEmpty():
+                continue
+            polys = work_g.asMultiPolygon() if work_g.isMultipart() else [work_g.asPolygon()]
+            for poly in polys:
+                if not poly or len(poly[0]) < 4:
+                    continue
+                single_poly = QgsGeometry.fromPolygonXY(poly)
+                if single_poly.isNull() or single_poly.isEmpty():
+                    continue
+                feat = QgsFeature(fields)
+                feat.setGeometry(single_poly)
+                feat.setAttributes(attrs)
+                feats.append(feat)
 
     if feats:
         lyr.dataProvider().addFeatures(feats)
@@ -585,31 +714,64 @@ def _metric_ring_to_wgs84_geoms(
     geoms: list[QgsGeometry] = []
     for ring in rings:
         qpts = [QgsPointXY(float(p.lon), float(p.lat)) for p in ring]
-        g = QgsGeometry.fromPolygonXY([qpts])
-        if g.isNull() or g.isEmpty():
-            continue
-        if not g.isGeosValid():
-            g = g.makeValid()
-        if not g.isNull() and not g.isEmpty():
-            geoms.append(g)
+        geoms.extend(_explode_to_single_polygons(QgsGeometry.fromPolygonXY([qpts])))
     return geoms
+
+
+def _explode_to_single_polygons(geom: Optional[QgsGeometry]) -> list[QgsGeometry]:
+    """Extract only valid single-part 2D Polygon geometries, discarding 0-area Line/Point remnants."""
+    if geom is None or geom.isNull() or geom.isEmpty():
+        return []
+    work = geom if geom.isGeosValid() else geom.makeValid()
+    if work is None or work.isNull() or work.isEmpty():
+        return []
+    parts = work.asGeometryCollection() if (work.isMultipart() or len(work.asGeometryCollection()) > 1) else [work]
+    singles: list[QgsGeometry] = []
+    for part in parts:
+        if part is None or part.isNull() or part.isEmpty():
+            continue
+        if part.type() != QgsWkbTypes.GeometryType.PolygonGeometry:
+            continue
+        polys = part.asMultiPolygon() if part.isMultipart() else [part.asPolygon()]
+        for poly in polys:
+            if poly and len(poly[0]) >= 4:
+                sp = QgsGeometry.fromPolygonXY(poly)
+                if not sp.isNull() and not sp.isEmpty():
+                    singles.append(sp)
+    return singles
 
 
 def _metric_geom_to_wgs84_geoms(
     projector: MetricProjector,
     metric_geom: QgsGeometry,
 ) -> list[QgsGeometry]:
-    if metric_geom.isNull() or metric_geom.isEmpty():
+    single_metric_polys = _explode_to_single_polygons(metric_geom)
+    if not single_metric_polys:
         return []
-    polys = metric_geom.asMultiPolygon() if metric_geom.isMultipart() else [metric_geom.asPolygon()]
     out: list[QgsGeometry] = []
-    for poly in polys:
+    for single_m in single_metric_polys:
+        poly = single_m.asPolygon()
         if not poly or len(poly[0]) < 4:
             continue
         ext_ring = poly[0][:-1]
         e_pts = [float(pt.x()) for pt in ext_ring]
         n_pts = [float(pt.y()) for pt in ext_ring]
-        out.extend(_metric_ring_to_wgs84_geoms(projector, e_pts, n_pts))
+        if len(poly) == 1:
+            out.extend(_metric_ring_to_wgs84_geoms(projector, e_pts, n_pts))
+            continue
+        ext_geoms = _metric_ring_to_wgs84_geoms(projector, e_pts, n_pts)
+        for hole_ring_raw in poly[1:]:
+            if len(hole_ring_raw) < 4:
+                continue
+            he_pts = [float(pt.x()) for pt in hole_ring_raw[:-1]]
+            hn_pts = [float(pt.y()) for pt in hole_ring_raw[:-1]]
+            hole_geoms = _metric_ring_to_wgs84_geoms(projector, he_pts, hn_pts)
+            for hg in hole_geoms:
+                next_ext: list[QgsGeometry] = []
+                for eg in ext_geoms:
+                    next_ext.extend(_explode_to_single_polygons(eg.difference(hg)))
+                ext_geoms = next_ext
+        out.extend(ext_geoms)
     return out
 
 
@@ -836,88 +998,18 @@ def _build_surface_layer(
                 stats = _summarize_cell_records(recs_only, active_field, pollutant_surf_cols)
                 cell_entries.append((geoms, stats))
 
-    elif norm_surface_mode == "corridor_ribbon":
-        half_buf = max(2.5, 0.5 * step_m)
-        metric_ribbons: list[QgsGeometry] = []
-
-        for seg in result.segments:
-            if len(seg.coordinates) < 2:
-                continue
-            seg_lats = [float(c.lat) for c in seg.coordinates]
-            seg_lons = [float(c.lon) for c in seg.coordinates]
-            seg_e, seg_n = projector.forward_many(seg_lats, seg_lons)
-            line_m = QgsGeometry.fromPolylineXY(
-                [QgsPointXY(float(ex), float(ny)) for ex, ny in zip(seg_e, seg_n)]
-            )
-            buf_m = line_m.buffer(half_buf, 6)
-            if buf_m.isNull() or buf_m.isEmpty():
-                continue
-            metric_ribbons.append(buf_m)
-
-            pad_s = 2.5
-            seg_recs = [
-                r
-                for r in resolved_records
-                if r.session_id == seg.session_id
-                and (seg.start_timestamp - pad_s) <= r.timestamp <= (seg.end_timestamp + pad_s)
-            ]
-            if seg_recs:
-                stats = _summarize_cell_records(seg_recs, active_field, pollutant_surf_cols)
-            else:
-                seg_val = seg.pollutant_means.get(active_field)
-                stats = {
-                    "sample_count": 0,
-                    "value": seg_val,
-                    "mean_value": seg_val,
-                    "median_value": seg_val,
-                    "p95_value": seg.pollutant_maxima.get(active_field, seg_val),
-                    "max_value": seg.pollutant_maxima.get(active_field, seg_val),
-                    "mean_confidence": seg.mean_confidence,
-                    "mean_uncertainty_m": seg.mean_uncertainty_m,
-                    "dominant_mode": seg.movement_mode,
-                }
-                for col, alloc_col, alloc_mean_col in pollutant_surf_cols:
-                    mv = seg.pollutant_means.get(col)
-                    stats[alloc_col] = mv
-                    if alloc_mean_col is not None:
-                        stats[alloc_mean_col] = mv
-
-            geoms = _metric_geom_to_wgs84_geoms(projector, buf_m)
-            if geoms:
-                cell_entries.append((geoms, stats))
-
-        # Include circular dwell buffers for stationary points outside all segment ribbons
-        union_ribbon = QgsGeometry.unaryUnion(metric_ribbons) if metric_ribbons else QgsGeometry()
-        uncovered_cells: dict[tuple[int, int], list[tuple[float, float, MergedRecord]]] = {}
-        for idx, rec in enumerate(resolved_records):
-            e_val = float(east_arr[idx])
-            n_val = float(north_arr[idx])
-            if not union_ribbon.isNull() and not union_ribbon.isEmpty():
-                if union_ribbon.contains(QgsPointXY(e_val, n_val)):
-                    continue
-            gx = int(math.floor(e_val / step_m))
-            gy = int(math.floor(n_val / step_m))
-            uncovered_cells.setdefault((gx, gy), []).append((e_val, n_val, rec))
-
-        for (gx, gy) in sorted(uncovered_cells.keys()):
-            items = uncovered_cells[(gx, gy)]
-            mean_e = float(np.mean([it[0] for it in items]))
-            mean_n = float(np.mean([it[1] for it in items]))
-            disk_m = QgsGeometry.fromPointXY(QgsPointXY(mean_e, mean_n)).buffer(half_buf, 8)
-            geoms = _metric_geom_to_wgs84_geoms(projector, disk_m)
-            if geoms:
-                stats = _summarize_cell_records(
-                    [it[2] for it in items],
-                    active_field,
-                    pollutant_surf_cols,
-                )
-                cell_entries.append((geoms, stats))
-
     elif norm_surface_mode == "dwell_hubs":
-        hubs = summarize_stationary_hubs(result, active_field, merge_radius_m=max(35.0, step_m), min_records=5)
+        hubs = summarize_stationary_hubs(
+            result,
+            active_field,
+            merge_radius_m=max(42.0, step_m),
+            min_records=5,
+        )
+        jitter_seg_ids = set(_find_indoor_jitter_segment_ids(result, hubs)) if hubs else set()
         rec_by_row = {int(r.source_row): r for r in resolved_records}
         covered_rows: set[int] = set()
-        major_hub_en: list[tuple[float, float]] = []
+        hub_disks_m: list[QgsGeometry] = []
+        hub_union_m = QgsGeometry()
 
         for h in hubs:
             h_recs = [rec_by_row[sr] for sr in h.member_source_rows if sr in rec_by_row]
@@ -926,52 +1018,175 @@ def _build_surface_layer(
             covered_rows.update(h.member_source_rows)
             he, hn = projector.forward_many([h.latitude], [h.longitude])
             hx, hy = float(he[0]), float(hn[0])
-            if h.record_count >= 25 and h.duration_seconds >= 1800.0:
-                major_hub_en.append((hx, hy))
             rad_m = min(
-                max(14.0, 1.9 * step_m),
-                max(12.0, 0.38 * step_m + 7.5 * math.log10(max(5, h.record_count))),
+                max(14.0, 1.45 * step_m),
+                max(11.0, 0.34 * step_m + 6.5 * math.log10(max(5, h.record_count))),
             )
-            disk_m = QgsGeometry.fromPointXY(QgsPointXY(hx, hy)).buffer(rad_m, 10)
-            geoms = _metric_geom_to_wgs84_geoms(projector, disk_m)
-            if geoms:
-                stats = _summarize_cell_records(h_recs, active_field, pollutant_surf_cols)
-                cell_entries.append((geoms, stats))
+            disk_m = QgsGeometry.fromPointXY(QgsPointXY(hx, hy)).buffer(rad_m, 12)
+            if not hub_union_m.isNull() and not hub_union_m.isEmpty():
+                trimmed_disk = disk_m.difference(hub_union_m)
+            else:
+                trimmed_disk = disk_m
+            hub_disks_m.append(disk_m)
+            hub_union_m = QgsGeometry.unaryUnion(hub_disks_m)
+            if trimmed_disk is not None and not trimmed_disk.isNull() and not trimmed_disk.isEmpty():
+                geoms = _metric_geom_to_wgs84_geoms(projector, trimmed_disk)
+                if geoms:
+                    stats = _summarize_cell_records(h_recs, active_field, pollutant_surf_cols)
+                    cell_entries.append((geoms, stats))
 
-        corridor_buf = max(3.0, 0.22 * step_m)
+        corridor_buf = min(2.2, max(1.6, 0.05 * step_m))
+        metric_ribbons = []
+        tile_recs: dict[tuple[int, int], list[MergedRecord]] = {}
+        tile_segs: dict[tuple[int, int], list[object]] = {}
+        sample_step = max(2.0, 0.25 * step_m)
+
         for seg in result.segments:
-            if len(seg.coordinates) < 2:
+            if (
+                int(seg.segment_id) in jitter_seg_ids
+                or len(seg.coordinates) < 2
+                or str(seg.location_method) == "hmm_rail_underground"
+            ):
                 continue
             seg_lats = [float(c.lat) for c in seg.coordinates]
             seg_lons = [float(c.lon) for c in seg.coordinates]
             seg_e, seg_n = projector.forward_many(seg_lats, seg_lons)
-            if seg.length_m < 135.0 and major_hub_en:
-                inside_major = any(
-                    all(math.hypot(float(ex) - hx, float(ny) - hy) <= 90.0 for ex, ny in zip(seg_e, seg_n))
-                    for hx, hy in major_hub_en
-                )
-                if inside_major:
-                    continue
             line_m = QgsGeometry.fromPolylineXY(
                 [QgsPointXY(float(ex), float(ny)) for ex, ny in zip(seg_e, seg_n)]
             )
             buf_m = line_m.buffer(corridor_buf, 6)
             if buf_m.isNull() or buf_m.isEmpty():
                 continue
-            pad_s = 2.5
-            seg_recs = [
-                r
-                for r in resolved_records
-                if int(r.source_row) not in covered_rows
-                and r.session_id == seg.session_id
-                and (seg.start_timestamp - pad_s) <= r.timestamp <= (seg.end_timestamp + pad_s)
-            ]
-            if not seg_recs:
+            metric_ribbons.append(buf_m)
+
+            touched_tiles: set[tuple[int, int]] = set()
+            for v_i in range(len(seg_e) - 1):
+                x0, y0 = float(seg_e[v_i]), float(seg_n[v_i])
+                x1, y1 = float(seg_e[v_i + 1]), float(seg_n[v_i + 1])
+                d_leg = math.hypot(x1 - x0, y1 - y0)
+                n_sub = max(1, int(math.ceil(d_leg / sample_step)))
+                for s_k in range(n_sub + 1):
+                    fr = float(s_k) / float(n_sub)
+                    sx = x0 + fr * (x1 - x0)
+                    sy = y0 + fr * (y1 - y0)
+                    for ox in (-corridor_buf, 0.0, corridor_buf):
+                        for oy in (-corridor_buf, 0.0, corridor_buf):
+                            touched_tiles.add(
+                                (int(math.floor((sx + ox) / step_m)), int(math.floor((sy + oy) / step_m)))
+                            )
+
+            for tk in touched_tiles:
+                tile_segs.setdefault(tk, []).append(seg)
+
+        for idx, rec in enumerate(resolved_records):
+            if int(rec.source_row) in covered_rows:
                 continue
-            geoms = _metric_geom_to_wgs84_geoms(projector, buf_m)
-            if geoms:
-                stats = _summarize_cell_records(seg_recs, active_field, pollutant_surf_cols)
+            e_val = float(east_arr[idx])
+            n_val = float(north_arr[idx])
+            tk = (int(math.floor(e_val / step_m)), int(math.floor(n_val / step_m)))
+            tile_recs.setdefault(tk, []).append(rec)
+
+        union_ribbon = QgsGeometry.unaryUnion(metric_ribbons) if metric_ribbons else QgsGeometry()
+        if (
+            not union_ribbon.isNull()
+            and not union_ribbon.isEmpty()
+            and not hub_union_m.isNull()
+            and not hub_union_m.isEmpty()
+        ):
+            union_ribbon = union_ribbon.difference(hub_union_m)
+
+        if not union_ribbon.isNull() and not union_ribbon.isEmpty():
+            all_corridor_tiles = sorted(set(tile_segs.keys()) | set(tile_recs.keys()))
+            for gx, gy in all_corridor_tiles:
+                box_m = QgsGeometry.fromRect(
+                    QgsRectangle(
+                        gx * step_m,
+                        gy * step_m,
+                        (gx + 1) * step_m,
+                        (gy + 1) * step_m,
+                    )
+                )
+                piece_m = union_ribbon.intersection(box_m)
+                if piece_m is None or piece_m.isNull() or piece_m.isEmpty():
+                    continue
+                if not piece_m.isGeosValid():
+                    piece_m = piece_m.makeValid()
+                geoms = _metric_geom_to_wgs84_geoms(projector, piece_m)
+                if not geoms:
+                    continue
+
+                t_recs = tile_recs.get((gx, gy), [])
+                segs_here = tile_segs.get((gx, gy), [])
+                if t_recs:
+                    stats = _summarize_cell_records(t_recs, active_field, pollutant_surf_cols)
+                else:
+                    if not segs_here:
+                        continue
+                    act_vals = [
+                        float(s.pollutant_means[active_field])  # type: ignore[attr-defined]
+                        for s in segs_here
+                        if s.pollutant_means.get(active_field) is not None  # type: ignore[attr-defined]
+                        and math.isfinite(float(s.pollutant_means[active_field]))  # type: ignore[attr-defined]
+                    ]
+                    act_maxs = [
+                        float(
+                            s.pollutant_maxima.get(  # type: ignore[attr-defined]
+                                active_field, s.pollutant_means.get(active_field, 0.0)  # type: ignore[attr-defined]
+                            )
+                        )
+                        for s in segs_here
+                        if s.pollutant_means.get(active_field) is not None  # type: ignore[attr-defined]
+                    ]
+                    mean_seg_v = float(np.mean(act_vals)) if act_vals else None
+                    max_seg_v = float(np.max(act_maxs)) if act_maxs else mean_seg_v
+                    dom_m = Counter(
+                        [str(s.movement_mode) for s in segs_here if str(s.movement_mode)]  # type: ignore[attr-defined]
+                    ).most_common(1)
+                    stats = {
+                        "sample_count": 0,
+                        "value": mean_seg_v,
+                        "mean_value": mean_seg_v,
+                        "median_value": float(np.median(act_vals)) if act_vals else None,
+                        "p95_value": max_seg_v,
+                        "max_value": max_seg_v,
+                        "mean_confidence": float(
+                            np.mean([float(s.mean_confidence) for s in segs_here])  # type: ignore[attr-defined]
+                        ),
+                        "mean_uncertainty_m": float(
+                            np.mean([float(s.mean_uncertainty_m) for s in segs_here])  # type: ignore[attr-defined]
+                        ),
+                        "dominant_mode": dom_m[0][0] if dom_m else "walking",
+                    }
+                    for col, alloc_col, alloc_mean_col in pollutant_surf_cols:
+                        c_vs = [
+                            float(s.pollutant_means[col])  # type: ignore[attr-defined]
+                            for s in segs_here
+                            if s.pollutant_means.get(col) is not None  # type: ignore[attr-defined]
+                            and math.isfinite(float(s.pollutant_means[col]))  # type: ignore[attr-defined]
+                        ]
+                        mv = float(np.mean(c_vs)) if c_vs else None
+                        stats[alloc_col] = mv
+                        if alloc_mean_col is not None:
+                            stats[alloc_mean_col] = mv
+
                 cell_entries.append((geoms, stats))
+
+        if not cell_entries and tile_recs:
+            pad_r = min(10.5, max(6.0, 0.22 * step_m))
+            for gx, gy in sorted(tile_recs.keys()):
+                t_recs = tile_recs[(gx, gy)]
+                te, tn = projector.forward_many(
+                    [float(r.latitude) for r in t_recs if r.latitude is not None],
+                    [float(r.longitude) for r in t_recs if r.longitude is not None],
+                )
+                disk_m = QgsGeometry.fromPointXY(
+                    QgsPointXY(float(np.mean(te)), float(np.mean(tn)))
+                ).buffer(pad_r, 10)
+                geoms = _metric_geom_to_wgs84_geoms(projector, disk_m)
+                if geoms:
+                    cell_entries.append(
+                        (geoms, _summarize_cell_records(t_recs, active_field, pollutant_surf_cols))
+                    )
 
     # Compute extrude_height_m across [8.0, 60.0] m
     finite_means = [
@@ -1366,6 +1581,11 @@ def _open_gpkg_layer(
     if not reloaded.isValid():
         raise RuntimeError(f"Failed to reload GeoPackage layer {table_name!r} from {gpkg_path}.")
 
+    reloaded.setCustomProperty("edi/generated_layer", "1")
+    role_prop = str(mem_layer.customProperty("edi/layer_role", "") or "")
+    if role_prop:
+        reloaded.setCustomProperty("edi/layer_role", role_prop)
+
     surf_prop = str(mem_layer.customProperty("surface_mode", "") or "")
     if surf_prop:
         reloaded.setCustomProperty("surface_mode", surf_prop)
@@ -1384,6 +1604,45 @@ def _open_gpkg_layer(
                     reloaded.setFieldAlias(r_idx, alias_txt)
 
     return reloaded
+
+
+def embed_qgis_project_in_geopackage(
+    project: QgsProject,
+    gpkg_path: Path | str,
+    project_title: str = "BCH_Refined_Trajectory_Project",
+) -> bool:
+    """Embed the complete QgsProject (layer tree, styles, visibility, CRS) inside the GeoPackage qgis_projects table."""
+    if not is_project_alive(project) or not isinstance(project, QgsProject):
+        return False
+    target = Path(gpkg_path).expanduser().resolve(strict=False)
+    if not target.exists():
+        return False
+
+    clean_proj_name = (
+        re.sub(r"[^A-Za-z0-9_.-]+", "_", str(project_title or "BCH_Refined_Trajectory_Project")).strip("_")
+        or "BCH_Refined_Trajectory_Project"
+    )
+    prev_file = project.fileName()
+    prev_title = project.title()
+    prev_dirty = project.isDirty()
+    uri = f"geopackage:{target.as_posix()}?projectName={clean_proj_name}"
+    ok = False
+    try:
+        ok = bool(project.write(uri))
+    except Exception as exc:  # pragma: no cover - defensive guard
+        QgsMessageLog.logMessage(
+            f"GeoPackage project embedding warning for {target.name}: {exc}",
+            LOG_TAG,
+            Qgis.MessageLevel.Warning,
+        )
+        ok = False
+    finally:
+        project.setFileName(prev_file)
+        project.setTitle(prev_title)
+        if not prev_dirty:
+            project.setDirty(False)
+        ensure_gpkg_delete_journal_mode(target)
+    return ok
 
 
 def _cleanup_existing_group_and_gpkg_locks(
@@ -1426,8 +1685,9 @@ def build_trajectory_layers(
     cell_size_m: float = 40.0,
     group_name: str = "Environmental Trajectory",
     show_uncertainty: bool = False,
+    show_anchors: bool = True,
 ) -> LayerBundle:
-    """Build the 6-layer publication hierarchy in memory or GeoPackage with persisted layer_styles."""
+    """Build the 6-layer publication hierarchy in memory or GeoPackage with persisted layer_styles & qgis_projects."""
     proj = (
         project
         if (is_project_alive(project) and isinstance(project, QgsProject))
@@ -1466,7 +1726,7 @@ def build_trajectory_layers(
         gpkg_target.parent.mkdir(parents=True, exist_ok=True)
         ctx = proj.transformContext()
         table_plan: list[tuple[str, str, Optional[QgsVectorLayer]]] = [
-            ("anchors", "observed_gps_anchors", anchors_mem),
+            ("anchors", "raw_gps", anchors_mem),
             ("points", "sensor_measurements", points_mem),
             ("routes", "trajectory_segments", routes_mem),
             ("surface", "urban_exposure_surface", surface_mem),
@@ -1538,8 +1798,20 @@ def build_trajectory_layers(
     for lyr in bundle.all_layers():
         proj.addMapLayer(lyr, False)
         node = group.addLayer(lyr)
-        if lyr is bundle.uncertainty_layer and not show_uncertainty and node is not None:
-            node.setItemVisibilityChecked(False)
+        if node is not None:
+            if lyr is bundle.uncertainty_layer and not show_uncertainty:
+                node.setItemVisibilityChecked(False)
+            if lyr is bundle.anchors_layer and not show_anchors:
+                node.setItemVisibilityChecked(False)
+            if lyr not in (bundle.points_layer, bundle.routes_layer):
+                node.setExpanded(False)
+
+    if gpkg_target is not None:
+        embed_qgis_project_in_geopackage(
+            proj,
+            gpkg_target,
+            project_title=gpkg_target.stem or "BCH_Refined_Trajectory_Project",
+        )
 
     return bundle
 
@@ -1552,5 +1824,6 @@ def is_layer_alive_project(project: object) -> bool:
 __all__ = [
     "LayerBundle",
     "build_trajectory_layers",
+    "embed_qgis_project_in_geopackage",
     "pick_default_target_field",
 ]

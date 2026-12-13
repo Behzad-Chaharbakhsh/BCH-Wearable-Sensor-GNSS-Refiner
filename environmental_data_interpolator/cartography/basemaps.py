@@ -274,6 +274,14 @@ class BasemapManager:
         canonical = BasemapManager.normalize_preset_name(preset_name)
         spec = _PRESET_SPECS[canonical]
         root = proj.layerTreeRoot()
+        is_dark_bg = ("dark" in canonical.lower()) or ("imagery" in canonical.lower())
+        from qgis.core import QgsExpressionContextUtils
+
+        QgsExpressionContextUtils.setProjectVariable(
+            proj,
+            "edi_dark_basemap",
+            "1" if is_dark_bg else "0",
+        )
 
         if spec.url is None:
             old_group = root.findGroup(BasemapManager.GROUP_NAME)

@@ -124,7 +124,7 @@ def test_provider_registration_metadata_icons_and_clean_unload(monkeypatch: pyte
 
     provider = EnvDataInterpolatorProvider()
     assert provider.id() == "env_data_interpolator"
-    assert provider.name() == "Environmental Data Interpolator"
+    assert provider.name() == "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
     assert "BCH" in provider.longName()
     assert not provider.icon().isNull()
     assert Path(provider.svgIconPath()).is_file()

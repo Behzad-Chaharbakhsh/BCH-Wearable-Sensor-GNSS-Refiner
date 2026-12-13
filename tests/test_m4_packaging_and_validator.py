@@ -358,7 +358,7 @@ def test_22_adversarial_mutated_zips_rejected_by_validator(tmp_path: Path) -> No
                 p,
                 replace_map={
                     "environmental_data_interpolator/metadata.txt": orig_meta.replace(
-                        "name=Environmental Data Interpolator by BCH",
+                        "name=BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)",
                         "name=My Awesome QGIS Plugin",
                     )
                     .replace("author=Behzad Chaharbakhsh", "author=Behzad/Chaharbakhsh")
@@ -687,7 +687,7 @@ def test_validator_blocks_importfrom_submodule_and_qtwidgets_qaction_bypasses(
         (
             PKG_ROOT / "README.md",
             (
-                "Version 1.1.0",
+                "Version 1.2.0",
                 "env_data_interpolator:reconstruct_trajectory",
                 "Citation is a request and is not an additional condition of the GNU GPL.",
                 "GPL-3.0-or-later",
