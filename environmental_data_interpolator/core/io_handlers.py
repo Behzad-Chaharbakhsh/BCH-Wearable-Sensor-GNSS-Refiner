@@ -1742,8 +1742,20 @@ def infer_field_types(
         "speed_mps",
         "gap_seconds",
         "anchor_distance_m",
+        "raw_latitude",
+        "raw_longitude",
+        "raw_gps_accuracy_m",
+        "refinement_shift_m",
     }
-    fixed_string = {"datetime_utc", "regime", "location_method", "movement_mode", "notes"}
+    fixed_string = {
+        "datetime_utc",
+        "refinement_status",
+        "scientific_method",
+        "regime",
+        "location_method",
+        "movement_mode",
+        "notes",
+    }
 
     field_types: dict[str, str] = {}
     numeric_fields: list[str] = []

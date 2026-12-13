@@ -148,11 +148,50 @@ def filter_multipath_outliers(
         v_in = d1 / dt1
         v_out = d2 / dt2
 
+        is_smart = bool(getattr(options, "smart_autopilot", False))
+        v_bridge = d_ac / np.maximum(dt_ac, 1e-6)
+
         cond_ping_pong = (
             (dt_ac <= max_spike_window_s)
             & (d1 > min_jump)
             & (d2 > min_jump)
             & (detour < detour_thresh)
+        )
+        cond_long_hairpin = (
+            is_smart
+            & (dt_ac <= max(max_spike_window_s, 3600.0))
+            & (np.minimum(dt1, dt2) <= max_spike_window_s)
+            & (d1 > np.maximum(105.0, 1.4 * min_jump))
+            & (d2 > np.maximum(105.0, 1.4 * min_jump))
+            & (detour < np.minimum(0.16, 0.70 * detour_thresh))
+            & (cos_theta < -0.88)
+        )
+        cond_asymmetric_fast_hairpin = (
+            is_smart
+            & (dt_ac <= max_spike_window_s)
+            & (np.minimum(d1, d2) > np.maximum(150.0, 2.0 * min_jump))
+            & (np.maximum(v_in, v_out) > 24.0)
+            & (v_bridge < 0.40 * np.maximum(v_in, v_out))
+            & (detour < 0.36)
+            & (cos_theta < -0.75)
+        )
+        cond_cellular_v_reversal = (
+            is_smart
+            & (dt_ac <= 210.0)
+            & (np.minimum(d1, d2) >= np.maximum(140.0, 2.2 * min_jump))
+            & (np.maximum(d1, d2) >= np.maximum(240.0, 3.5 * min_jump))
+            & (d_ac < 0.78 * np.maximum(d1, d2))
+            & (np.minimum(v_in, v_out) >= 4.2)
+            & (cos_theta < -0.82)
+        )
+        cond_tunnel_reacq_bounce = (
+            is_smart
+            & (dt2 <= 90.0)
+            & (dt_ac <= 300.0)
+            & (d1 >= min_jump)
+            & (v_out > 32.0)
+            & (v_bridge <= np.minimum(24.0, 0.55 * v_out))
+            & (cos_theta < -0.35)
         )
         cond_kinematic = (
             (dt_ac <= max_spike_window_s)
@@ -163,16 +202,110 @@ def filter_multipath_outliers(
 
         flagged_local: dict[int, str] = {}
         for j in range(m_act - 2):
-            if cond_ping_pong[j]:
+            if (
+                cond_ping_pong[j]
+                or cond_long_hairpin[j]
+                or cond_asymmetric_fast_hairpin[j]
+                or cond_cellular_v_reversal[j]
+            ):
                 flagged_local[j + 1] = (
                     f"multipath_outlier:ping_pong(iter={iteration},"
                     f"d_in={d1[j]:.1f}m,d_out={d2[j]:.1f}m,detour={detour[j]:.3f})"
+                )
+            elif cond_tunnel_reacq_bounce[j]:
+                flagged_local[j + 1] = (
+                    f"multipath_outlier:tunnel_reacquisition_bounce(iter={iteration},"
+                    f"v_out={v_out[j]:.1f}mps,v_bridge={v_bridge[j]:.1f}mps)"
                 )
             elif cond_kinematic[j]:
                 flagged_local[j + 1] = (
                     f"multipath_outlier:kinematic_reversal(iter={iteration},"
                     f"v_max={max(v_in[j], v_out[j]):.1f}mps,cos={cos_theta[j]:.2f})"
                 )
+
+        if is_smart and m_act >= 4:
+            # Multi-fix (2-point or 3-point) short-plateau cellular ping-pong excursions
+            min_plat_jump = max(95.0, 1.5 * min_jump)
+            max_plat_net = max(52.0, 0.90 * min_jump)
+            for k_plat in (2, 3):
+                if m_act < k_plat + 2:
+                    continue
+                for j in range(m_act - k_plat - 1):
+                    if any((j + off) in flagged_local for off in range(k_plat + 2)):
+                        continue
+                    dt_tot = float(t_act[j + k_plat + 1] - t_act[j])
+                    if dt_tot <= 0.0 or dt_tot > 300.0:
+                        continue
+                    vec_in = pts[j + 1] - pts[j]
+                    vec_out = pts[j + k_plat + 1] - pts[j + k_plat]
+                    d_in_p = float(math.hypot(vec_in[0], vec_in[1]))
+                    d_out_p = float(math.hypot(vec_out[0], vec_out[1]))
+                    if d_in_p < min_plat_jump or d_out_p < min_plat_jump:
+                        continue
+                    mid_steps = [
+                        float(math.hypot(*(pts[j + s + 1] - pts[j + s])))
+                        for s in range(1, k_plat)
+                    ]
+                    if max(mid_steps) > 0.48 * min(d_in_p, d_out_p):
+                        continue
+                    d_net_p = float(math.hypot(*(pts[j + k_plat + 1] - pts[j])))
+                    d_path_p = d_in_p + sum(mid_steps) + d_out_p
+                    det_p = d_net_p / max(d_path_p, 1e-9)
+                    if d_net_p > max_plat_net or det_p > 0.14:
+                        continue
+                    cos_io = float(vec_in[0] * vec_out[0] + vec_in[1] * vec_out[1]) / max(
+                        d_in_p * d_out_p, 1e-9
+                    )
+                    v_in_p = d_in_p / max(1e-6, float(t_act[j + 1] - t_act[j]))
+                    v_out_p = d_out_p / max(
+                        1e-6, float(t_act[j + k_plat + 1] - t_act[j + k_plat])
+                    )
+                    if cos_io < -0.82 and max(v_in_p, v_out_p) >= 3.6:
+                        for s in range(1, k_plat + 1):
+                            flagged_local[j + s] = (
+                                f"multipath_outlier:plateau_ping_pong(iter={iteration},"
+                                f"k={k_plat},d_in={d_in_p:.1f}m,d_out={d_out_p:.1f}m,detour={det_p:.3f})"
+                            )
+
+            # Non-adjacent repeated lookup-table cell-tower centroid latch during active transit
+            if iteration == 1 and m_act >= 5:
+                for ja in range(1, m_act - 3):
+                    for jb in range(ja + 2, m_act - 1):
+                        dt_ab = float(t_act[jb] - t_act[ja])
+                        if dt_ab > 300.0:
+                            break
+                        if dt_ab <= 0.0:
+                            continue
+                        if float(math.hypot(*(pts[jb] - pts[ja]))) > 1.5:
+                            continue
+                        exc_max = max(
+                            float(math.hypot(*(pts[jm] - pts[ja]))) for jm in range(ja + 1, jb)
+                        )
+                        if exc_max < max(150.0, 2.5 * min_jump):
+                            continue
+                        da_prev = float(math.hypot(*(pts[ja] - pts[ja - 1])))
+                        da_next = float(math.hypot(*(pts[ja + 1] - pts[ja])))
+                        db_prev = float(math.hypot(*(pts[jb] - pts[jb - 1])))
+                        db_next = float(math.hypot(*(pts[jb + 1] - pts[jb])))
+                        if min(da_prev, da_next, db_prev, db_next) <= min_jump:
+                            continue
+                        va_max = max(
+                            da_prev / max(1e-6, float(t_act[ja] - t_act[ja - 1])),
+                            da_next / max(1e-6, float(t_act[ja + 1] - t_act[ja])),
+                        )
+                        vb_max = max(
+                            db_prev / max(1e-6, float(t_act[jb] - t_act[jb - 1])),
+                            db_next / max(1e-6, float(t_act[jb + 1] - t_act[jb])),
+                        )
+                        if min(va_max, vb_max) >= 3.0:
+                            flagged_local.setdefault(
+                                ja,
+                                f"multipath_outlier:cell_tower_repeat(iter={iteration},exc={exc_max:.1f}m)",
+                            )
+                            flagged_local.setdefault(
+                                jb,
+                                f"multipath_outlier:cell_tower_repeat(iter={iteration},exc={exc_max:.1f}m)",
+                            )
 
         seg_raw_dt = t_act[1:] - t_act[:-1]
         seg_dt_safe = np.maximum(seg_raw_dt, 1e-6)

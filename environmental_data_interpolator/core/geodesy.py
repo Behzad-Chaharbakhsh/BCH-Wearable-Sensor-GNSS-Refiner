@@ -614,3 +614,73 @@ def split_antimeridian_linestring(
         parts.append([current[0], current[0]])
 
     return parts
+
+
+def detect_traffic_hand(lat: float, lon: float) -> str:
+    """Return 'left' for Left-Hand Traffic countries/regions and 'right' otherwise."""
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        return "right"
+    la = float(lat)
+    lo = normalize_longitude_deg(float(lon))
+
+    # 1. UK & Ireland (excluding continental France/Belgium channel coast)
+    if 49.90 <= la <= 60.95 and -10.80 <= lo <= 1.78:
+        if not (la < 51.05 and lo > 1.30) and not (la < 50.10 and lo > -2.00):
+            return "left"
+
+    # 2. Cyprus & Malta
+    if (34.50 <= la <= 35.75 and 32.20 <= lo <= 34.65) or (
+        35.78 <= la <= 36.10 and 14.18 <= lo <= 14.58
+    ):
+        return "left"
+
+    # 3. Japan (Honshu, Hokkaido, Kyushu, Shikoku, Okinawa — excluding Korean peninsula & Russia)
+    if (
+        (30.00 <= la <= 45.60 and 129.55 <= lo <= 146.00 and not (la > 34.80 and lo < 130.10))
+        or (24.00 <= la < 30.00 and 122.90 <= lo <= 132.00)
+    ):
+        return "left"
+
+    # 4. Australia, New Zealand, Papua New Guinea, Fiji
+    if (-48.00 <= la <= -10.00 and 112.00 <= lo <= 180.00) or (
+        -11.50 <= la <= -1.00 and 140.80 <= lo <= 156.00
+    ):
+        return "left"
+
+    # 5. Hong Kong & Macau (distinct from mainland China RHT at lat >= 22.55)
+    if (22.14 <= la <= 22.54 and 113.82 <= lo <= 114.44) or (
+        22.10 <= la <= 22.22 and 113.52 <= lo <= 113.60
+    ):
+        return "left"
+
+    # 6. Indian Subcontinent (India, Pakistan, Bangladesh, Sri Lanka, Nepal, Bhutan)
+    if 5.80 <= la <= 35.50 and 61.50 <= lo <= 92.80:
+        if not (la > 29.50 and lo < 66.20) and not (la > 30.50 and lo > 80.50):
+            return "left"
+    if 21.50 <= la <= 28.50 and 88.00 <= lo <= 97.40 and la <= 28.20:
+        return "left"
+
+    # 7. Southeast Asia LHT (Thailand, Malaysia, Singapore, Indonesia, Brunei, Timor-Leste)
+    if -11.20 <= la <= 6.80 and 95.00 <= lo <= 141.00:
+        if not (la > 4.50 and lo > 119.30):  # Exclude southern Philippines
+            return "left"
+    if 6.80 < la <= 20.45 and 97.30 <= lo <= 105.65:
+        # Thailand (exclude Cambodia/Vietnam/Myanmar)
+        if lo >= 98.20 and not (la < 14.30 and lo > 102.60) and not (la > 18.00 and lo > 101.20):
+            return "left"
+
+    # 8. Southern & Eastern Africa LHT (South Africa, Kenya, Tanzania, Uganda, Zambia, Zimbabwe,
+    #    Botswana, Namibia, Mozambique, Malawi, Lesotho, Eswatini, Mauritius)
+    if -35.00 <= la <= -8.50 and 11.50 <= lo <= 41.00:
+        if not (la > -18.00 and lo < 22.00):  # Exclude Angola (RHT)
+            return "left"
+    if -8.50 < la <= 4.50 and 29.50 <= lo <= 42.00:
+        return "left"
+
+    # 9. Guyana, Suriname & Caribbean LHT (Jamaica, Bahamas, Trinidad)
+    if (1.20 <= la <= 8.60 and -61.40 <= lo <= -53.95) or (
+        17.65 <= la <= 18.55 and -78.40 <= lo <= -76.15
+    ):
+        return "left"
+
+    return "right"

@@ -8,6 +8,7 @@ from bisect import bisect_left, bisect_right
 from dataclasses import replace
 import inspect
 import math
+import os
 from typing import Callable, Optional, Sequence
 
 import numpy as np
@@ -52,6 +53,8 @@ from .models import (
     MergeResult,
     PositionRecord,
     TrajectorySegment,
+    describe_refinement_status,
+    describe_scientific_method,
 )
 from .osm_fetcher import OverpassStreetFetcher
 from .routing import LocalNetworkMatcher, OsrmNetworkMatcher, ParameterizedRoute, TransitRunInput
@@ -252,6 +255,7 @@ class MergeEngine:
         road_layer: Optional[QgsVectorLayer] = None,
         feedback: Optional[QgsFeedback] = None,
         progress_callback: Optional[Callable[..., object]] = None,
+        sub_progress_callback: Optional[Callable[[str, int], None]] = None,
     ) -> MergeResult:
         """Reconstruct sensor trajectory, segments, conformal R95 ellipses, and diagnostics."""
         if not measures:
@@ -269,6 +273,13 @@ class MergeEngine:
         active_cb = progress_callback if progress_callback is not None else self.progress_callback
         messages: list[str] = []
 
+        def _sub_notify(sub_msg: str, sub_pct: int) -> None:
+            _invoke_progress_callback(
+                sub_progress_callback,
+                str(sub_msg),
+                max(0, min(100, int(sub_pct))),
+            )
+
         def _notify(msg: str, pct: int) -> bool:
             _invoke_progress_callback(active_cb, msg, pct)
             if feedback is not None:
@@ -278,6 +289,7 @@ class MergeEngine:
             return True
 
         field_order = build_field_order(measure_fields)
+        _sub_notify("Deduplicating sensor rows & masking warm-up sentinel zeros...", 15)
         if not _notify("Sanitizing measurements and GNSS positions...", 5):
             return self._empty_canceled_result(field_order, len(measures), len(positions), messages)
 
@@ -304,9 +316,38 @@ class MergeEngine:
         else:
             working_positions = list(positions)
 
+        _sub_notify("Fusing co-timestamped GNSS observations...", 65)
         fused_positions = fuse_cotimestamped_positions(working_positions)
         if not fused_positions:
             raise ValueError("No valid WGS84 position coordinates remain after sanitization.")
+
+        t_meas_lo = float(sanitized_measures[0].timestamp)
+        t_meas_hi = float(sanitized_measures[-1].timestamp)
+        pos_window_pad_s = max(
+            172800.0,
+            float(options.extended_dwell_max_gap_seconds),
+            float(options.max_interpolation_gap_seconds),
+            float(options.boundary_hold_seconds),
+        )
+        if len(fused_positions) > 8:
+            fused_ts = [float(p.timestamp) for p in fused_positions]
+            lo_idx = max(0, bisect_left(fused_ts, t_meas_lo - pos_window_pad_s) - 3)
+            hi_idx = min(len(fused_positions), bisect_right(fused_ts, t_meas_hi + pos_window_pad_s) + 3)
+            if 0 < (hi_idx - lo_idx) < len(fused_positions):
+                n_unscoped = len(fused_positions)
+                fused_positions = fused_positions[lo_idx:hi_idx]
+                messages.append(
+                    f"Scoped multi-campaign GNSS track from {n_unscoped} to "
+                    f"{len(fused_positions)} anchors around measurement window."
+                )
+
+        # Keep chronologically sorted raw pre-filter GNSS timestamps for raw_latitude / refinement_shift_m audit
+        raw_ref_positions = list(fused_positions)
+        raw_ref_ts = np.fromiter(
+            (float(p.timestamp) for p in raw_ref_positions),
+            dtype=np.float64,
+            count=len(raw_ref_positions),
+        )
 
         projector = MetricProjector.from_positions(fused_positions)
         pos_lats = np.fromiter((p.latitude for p in fused_positions), dtype=np.float64, count=len(fused_positions))
@@ -322,6 +363,7 @@ class MergeEngine:
                 f"transit gap <={options.max_interpolation_gap_seconds / 60.0:.0f} min."
             )
 
+        _sub_notify("Peeling urban-canyon multipath & cellular tower bounce spikes...", 35)
         if not _notify("Filtering GNSS multipath spikes...", 18):
             return self._empty_canceled_result(
                 field_order,
@@ -347,6 +389,7 @@ class MergeEngine:
         if flagged_outliers:
             messages.append(f"Flagged {len(flagged_outliers)} GNSS multipath/cellular spike outliers.")
 
+        _sub_notify("Clustering stationary Stay Hubs (Huber M-estimator) & trajectory sessions...", 50)
         if not _notify("Detecting Stay-Point hubs and trajectory sessions...", 30):
             return self._partial_canceled_result(
                 records=[],
@@ -399,9 +442,18 @@ class MergeEngine:
                 s_idx = s_end + 1
 
         # Identify transit intervals & optional network map-matching
+        transit_scope_pad_s = max(
+            3600.0,
+            float(options.max_interpolation_gap_seconds),
+            float(options.boundary_hold_seconds),
+        )
         transit_interval_modes: dict[int, str] = {}
         for k in range(max(0, m_clean - 1)):
             if session_ids[k] != session_ids[k + 1]:
+                continue
+            if float(clean_ts[k + 1]) < (t_meas_lo - transit_scope_pad_s):
+                continue
+            if float(clean_ts[k]) > (t_meas_hi + transit_scope_pad_s):
                 continue
             dt_k = float(clean_ts[k + 1] - clean_ts[k])
             d_k = float(np.hypot(*(clean_en[k + 1] - clean_en[k])))
@@ -413,6 +465,7 @@ class MergeEngine:
                 transit_interval_modes[k] = t_mode
 
         network_routes: dict[int, ParameterizedRoute] = {}
+        _sub_notify("Preparing kinematic curves & multimodal street routing...", 10)
         if not _notify("Reconstructing transit curves and map-matching...", 48):
             return self._partial_canceled_result(
                 records=[],
@@ -448,6 +501,7 @@ class MergeEngine:
                 transit_leg_indices=sorted(transit_interval_modes.keys()),
                 overpass_url=str(getattr(options, "overpass_url", "") or ""),
                 feedback=feedback,
+                sub_progress_callback=_sub_notify,
             )
             messages.append(osm_msg)
             if osm_lyr is not None:
@@ -472,7 +526,10 @@ class MergeEngine:
             transit_interval_modes=transit_interval_modes,
         )
 
+        active_local_matcher: Optional[LocalNetworkMatcher] = None
         if want_local and eff_road_layer is not None:
+            _notify("Matching trajectory onto sidewalks, lanes & rail corridors...", 58)
+            _sub_notify("Building spatial R-tree index over local street & rail graph...", 15)
             bounds = (
                 (
                     float(np.min(clean_en[:, 0])),
@@ -493,17 +550,174 @@ class MergeEngine:
                 messages.append(
                     "Supplied road_layer is empty or invalid; falling back to free-space interpolation."
                 )
-            elif transit_runs:
-                matched_by_run = local_matcher.match_runs(transit_runs, feedback=feedback)
-                for r_id, leg_list in matched_by_run.items():
-                    k_indices = run_interval_indices[r_id]
-                    for leg_i, route_obj in enumerate(leg_list):
-                        if route_obj is not None:
-                            network_routes[k_indices[leg_i]] = route_obj
+            else:
+                active_local_matcher = local_matcher
+                if transit_runs:
+                    _sub_notify(
+                        f"Running Viterbi HMM street map-matching across {len(transit_runs)} transit chain(s)...",
+                        45,
+                    )
+                    orig_run_mode_by_k: dict[int, str] = {}
+                    for tr_obj in transit_runs:
+                        for k_m in run_interval_indices.get(tr_obj.run_id, []):
+                            orig_run_mode_by_k[k_m] = tr_obj.movement_mode
+
+                    matched_by_run = local_matcher.match_runs(transit_runs, feedback=feedback)
+                    for r_id, leg_list in matched_by_run.items():
+                        k_indices = run_interval_indices[r_id]
+                        for leg_i, route_obj in enumerate(leg_list):
+                            if route_obj is not None:
+                                network_routes[k_indices[leg_i]] = route_obj
+
+                    # Cross-mode street rescue for unmatched legs (e.g. pedestrian campus walkways
+                    # inside a slightly faster chain, or vehicle boarding right after a walk)
+                    street_rescue_runs: list[TransitRunInput] = []
+                    street_rescue_meta: dict[int, tuple[int, str, float]] = {}
+                    next_sr_id = 1
+                    for k_int, t_mode in sorted(transit_interval_modes.items()):
+                        if k_int in network_routes or t_mode == "rapid_transit":
+                            continue
+                        dt_int = max(1e-6, float(clean_ts[k_int + 1] - clean_ts[k_int]))
+                        d_int = float(np.hypot(*(clean_en[k_int + 1] - clean_en[k_int])))
+                        spd_int = d_int / dt_int
+                        tried_m = orig_run_mode_by_k.get(k_int, "")
+                        alt_modes: list[str] = []
+                        if spd_int <= 3.4 and tried_m != "walking":
+                            alt_modes.append("walking")
+                        if 1.6 <= spd_int <= 13.5 and tried_m != "cycling":
+                            alt_modes.append("cycling")
+                        if spd_int >= 3.6 and tried_m != "driving":
+                            alt_modes.append("driving")
+                        for alt_m in alt_modes:
+                            street_rescue_runs.append(
+                                TransitRunInput(
+                                    run_id=next_sr_id,
+                                    positions=[clean_positions[k_int], clean_positions[k_int + 1]],
+                                    metric_coords=clean_en[k_int:k_int + 2],
+                                    movement_mode=alt_m,
+                                    ease_in=bool(cluster_ids[k_int] > 0),
+                                    ease_out=bool(cluster_ids[k_int + 1] > 0),
+                                )
+                            )
+                            street_rescue_meta[next_sr_id] = (k_int, alt_m, spd_int)
+                            next_sr_id += 1
+
+                    if street_rescue_runs:
+                        _sub_notify("Refining multimodal sidewalk & lane transition legs...", 75)
+                        sr_matched = local_matcher.match_runs(street_rescue_runs, feedback=feedback)
+                        best_sr_by_k: dict[int, tuple[int, ParameterizedRoute]] = {}
+                        for sr_id, sr_legs in sr_matched.items():
+                            if not sr_legs or sr_legs[0] is None:
+                                continue
+                            k_abs, alt_m, spd_v = street_rescue_meta[sr_id]
+                            if spd_v <= 3.0:
+                                pref = {"walking": 3, "cycling": 2, "driving": 1}.get(alt_m, 0)
+                            elif spd_v <= 7.5:
+                                pref = {"cycling": 3, "walking": 2, "driving": 2}.get(alt_m, 0)
+                            else:
+                                pref = {"driving": 3, "cycling": 2, "walking": 1}.get(alt_m, 0)
+                            cur = best_sr_by_k.get(k_abs)
+                            if cur is None or pref > cur[0]:
+                                best_sr_by_k[k_abs] = (pref, sr_legs[0])
+                        for k_abs, (_, r_best) in best_sr_by_k.items():
+                            network_routes[k_abs] = r_best
+
+                    # Rescue urban subway/metro hops (including 3..8.5 m/s station-dwell subway hops)
+                    rail_rescue_runs: list[TransitRunInput] = []
+                    rail_rescue_map: dict[int, tuple[int, float]] = {}
+                    next_rr_id = 1
+                    for k_int, t_mode in sorted(transit_interval_modes.items()):
+                        if t_mode == "rapid_transit":
+                            continue
+                        dt_int = max(1e-6, float(clean_ts[k_int + 1] - clean_ts[k_int]))
+                        d_int = float(np.hypot(*(clean_en[k_int + 1] - clean_en[k_int])))
+                        spd_int = d_int / dt_int
+                        is_long_blackout = d_int >= 750.0 and dt_int >= 90.0 and spd_int >= 9.0
+                        is_unmatched_rail_cand = (
+                            k_int not in network_routes
+                            and d_int >= 240.0
+                            and dt_int >= 35.0
+                            and spd_int >= 2.8
+                        )
+                        if is_long_blackout or is_unmatched_rail_cand:
+                            rail_rescue_runs.append(
+                                TransitRunInput(
+                                    run_id=next_rr_id,
+                                    positions=[clean_positions[k_int], clean_positions[k_int + 1]],
+                                    metric_coords=clean_en[k_int:k_int + 2],
+                                    movement_mode="rapid_transit",
+                                    ease_in=bool(cluster_ids[k_int] > 0),
+                                    ease_out=bool(cluster_ids[k_int + 1] > 0),
+                                )
+                            )
+                            rail_rescue_map[next_rr_id] = (k_int, spd_int)
+                            next_rr_id += 1
+                    if rail_rescue_runs:
+                        _sub_notify("Checking rail & underground metro corridors...", 90)
+                        rescued = local_matcher.match_runs(rail_rescue_runs, feedback=feedback)
+                        for rr_id, rr_legs in rescued.items():
+                            if rr_legs and rr_legs[0] is not None:
+                                k_abs, spd_v = rail_rescue_map[rr_id]
+                                r_cand = rr_legs[0]
+                                if spd_v < 8.5 and r_cand.location_method not in {
+                                    "hmm_rail_underground",
+                                    "hmm_rail_surface",
+                                }:
+                                    continue
+                                if k_abs not in network_routes or r_cand.location_method == "hmm_rail_underground":
+                                    network_routes[k_abs] = r_cand
+                    _sub_notify(
+                        f"Matched {len(network_routes)}/{max(1, len(transit_interval_modes))} "
+                        "transit legs onto street/rail network.",
+                        100,
+                    )
         elif want_local and eff_road_layer is None and not want_auto_osm and not want_osrm:
             messages.append(
                 "offline_hmm_network requested without road_layer; falling back to free-space interpolation."
             )
+
+        # Automatic OSRM backup when Auto OpenStreetMap Streets is active and Overpass or partial cache
+        # left major unmatched transit corridors on a live-internet desktop session
+        need_osrm_backup = (
+            eff_road_layer is None
+            or bool(options.osrm_base_url.strip())
+            or len(network_routes) < int(0.65 * max(1, len(transit_interval_modes)))
+        )
+        if (
+            want_auto_osm
+            and need_osrm_backup
+            and transit_runs
+            and not os.environ.get("PYTEST_CURRENT_TEST")
+        ):
+            unmatched_auto_runs = [
+                r
+                for r in transit_runs
+                if any((k not in network_routes) for k in run_interval_indices.get(r.run_id, []))
+            ]
+            if unmatched_auto_runs:
+                _sub_notify("Querying OSRM backup router for remaining unmatched legs...", 50)
+                fallback_osrm_url = (
+                    options.osrm_base_url.strip() or "https://routing.openstreetmap.de"
+                )
+                auto_osrm = OsrmNetworkMatcher(
+                    base_url=fallback_osrm_url,
+                    projector=projector,
+                    max_snap_distance_m=float(options.max_snap_distance_m),
+                )
+                if auto_osrm.is_ready:
+                    osrm_by_run = auto_osrm.match_runs(unmatched_auto_runs, feedback=feedback)
+                    osrm_rescued = 0
+                    for r_id, leg_list in osrm_by_run.items():
+                        k_indices = run_interval_indices[r_id]
+                        for leg_i, route_obj in enumerate(leg_list):
+                            k_abs = k_indices[leg_i]
+                            if route_obj is not None and k_abs not in network_routes:
+                                network_routes[k_abs] = route_obj
+                                osrm_rescued += 1
+                    if osrm_rescued > 0:
+                        messages.append(
+                            f"Matched {osrm_rescued} additional street leg(s) via OSRM street backup."
+                        )
 
         if not network_routes and want_osrm:
             if not options.osrm_base_url.strip():
@@ -521,6 +735,7 @@ class MergeEngine:
                         "Invalid osrm_base_url configured; falling back to free-space interpolation."
                     )
                 elif transit_runs:
+                    _sub_notify("Routing transit chains via configured OSRM server...", 50)
                     matched_by_run = osrm_matcher.match_runs(transit_runs, feedback=feedback)
                     matched_any = False
                     for r_id, leg_list in matched_by_run.items():
@@ -533,6 +748,33 @@ class MergeEngine:
                         messages.append(
                             "OSRM returned zero matched legs; fell back to free-space interpolation."
                         )
+
+        has_active_network = bool(network_routes) or (
+            active_local_matcher is not None and active_local_matcher.is_ready
+        )
+        strict_no_building_cut = bool(getattr(options, "smart_autopilot", False)) or bool(
+            getattr(options, "auto_fetch_osm_streets", False)
+        )
+        suppressed_rapid_intervals: set[int] = set()
+        if has_active_network:
+            for k_int, t_mode in transit_interval_modes.items():
+                if k_int in network_routes:
+                    continue
+                dt_int = max(1e-6, float(clean_ts[k_int + 1] - clean_ts[k_int]))
+                d_int = float(np.hypot(*(clean_en[k_int + 1] - clean_en[k_int])))
+                spd_int = d_int / dt_int
+                if (
+                    t_mode == "rapid_transit"
+                    or (d_int > 350.0 and spd_int > 13.0)
+                    or (d_int >= 500.0 and dt_int >= 70.0 and spd_int >= 8.5)
+                    or (strict_no_building_cut and d_int >= 75.0)
+                ):
+                    suppressed_rapid_intervals.add(k_int)
+            if suppressed_rapid_intervals:
+                messages.append(
+                    f"Suppressed {len(suppressed_rapid_intervals)} unrouted indoor/underground/high-speed "
+                    "GNSS jump(s) so trajectories never cut across buildings."
+                )
 
         if feedback is not None and feedback.isCanceled():
             return self._partial_canceled_result(
@@ -549,6 +791,7 @@ class MergeEngine:
                 messages=messages,
             )
 
+        _sub_notify("Running split conformal 95% uncertainty calibration...", 50)
         if not _notify("Calibrating conformal uncertainty quantiles...", 68):
             return self._partial_canceled_result(
                 records=[],
@@ -575,6 +818,7 @@ class MergeEngine:
             enable_calibration=bool(options.conformal_calibrate),
         )
 
+        _sub_notify(f"Refining locations for {len(sanitized_measures):,} sensor measurements (0%)...", 0)
         if not _notify("Assigning spatio-temporal positions to measurements...", 80):
             return self._partial_canceled_result(
                 records=[],
@@ -593,9 +837,15 @@ class MergeEngine:
         merged_records: list[MergedRecord] = []
         n_meas = len(sanitized_measures)
         check_stride = max(50, n_meas // 10)
+        n_raw_ref = len(raw_ref_positions)
 
         for m_idx, meas in enumerate(sanitized_measures):
             if m_idx > 0 and m_idx % check_stride == 0:
+                sub_p = int(round(100.0 * (m_idx / float(max(1, n_meas)))))
+                _sub_notify(
+                    f"Refining locations for sensor measurements ({m_idx:,} / {n_meas:,})...",
+                    sub_p,
+                )
                 pct = 80 + int(10.0 * (m_idx / float(n_meas)))
                 if not _notify("Assigning spatio-temporal positions to measurements...", pct):
                     return self._partial_canceled_result(
@@ -627,11 +877,51 @@ class MergeEngine:
                 q95_by_mode=q95_by_mode,
                 projector=projector,
                 options=options,
+                local_matcher=active_local_matcher,
+                suppressed_rapid_intervals=suppressed_rapid_intervals,
+            )
+
+            # Attach nearest raw pre-filter GNSS fix + geodesic refinement shift (meters) + self-explanatory tags
+            if n_raw_ref > 0:
+                t_m = float(meas.timestamp)
+                ins_r = int(np.searchsorted(raw_ref_ts, t_m))
+                if ins_r <= 0:
+                    near_r = 0
+                elif ins_r >= n_raw_ref:
+                    near_r = n_raw_ref - 1
+                else:
+                    if abs(t_m - float(raw_ref_ts[ins_r - 1])) <= abs(float(raw_ref_ts[ins_r]) - t_m):
+                        near_r = ins_r - 1
+                    else:
+                        near_r = ins_r
+                raw_p = raw_ref_positions[near_r]
+                m_rec.raw_latitude = round(float(raw_p.latitude), 7)
+                m_rec.raw_longitude = round(float(raw_p.longitude), 7)
+                m_rec.raw_gps_accuracy_m = round(float(raw_p.accuracy_m), 2)
+                if m_rec.latitude is not None and m_rec.longitude is not None:
+                    shift_m = ellipsoidal_polyline_length_m(
+                        [
+                            LonLat(lon=float(raw_p.longitude), lat=float(raw_p.latitude)),
+                            LonLat(lon=float(m_rec.longitude), lat=float(m_rec.latitude)),
+                        ]
+                    )
+                    m_rec.refinement_shift_m = round(float(shift_m), 2)
+
+            m_rec.refinement_status = describe_refinement_status(
+                m_rec.regime,
+                m_rec.location_method,
+                m_rec.movement_mode,
+                m_rec.notes,
+            )
+            m_rec.scientific_method = describe_scientific_method(
+                m_rec.regime,
+                m_rec.location_method,
             )
             merged_records.append(m_rec)
 
         field_types, numeric_fields = infer_field_types(merged_records, field_order)
 
+        _sub_notify("Assembling directional sidewalk, traffic-lane & rail segments...", 60)
         if not _notify("Building curved trajectory segments...", 93):
             return self._partial_canceled_result(
                 records=merged_records,
@@ -660,6 +950,7 @@ class MergeEngine:
             numeric_fields=numeric_fields,
             q95_by_mode=q95_by_mode,
             options=options,
+            suppressed_rapid_intervals=suppressed_rapid_intervals,
         )
 
         diagnostics = self._compile_diagnostics(
@@ -674,6 +965,7 @@ class MergeEngine:
             messages=messages,
         )
 
+        _sub_notify("Trajectory scientific refinement complete.", 100)
         _notify("Trajectory reconstruction complete.", 100)
         return MergeResult(
             records=merged_records,
@@ -699,39 +991,164 @@ class MergeEngine:
         if not sorted_ks:
             return runs, run_intervals
 
+        def _leg_kinematics(k_leg: int) -> tuple[float, float, str]:
+            t_m = transit_interval_modes[k_leg]
+            dt_l = max(
+                1e-6,
+                float(clean_positions[k_leg + 1].timestamp - clean_positions[k_leg].timestamp),
+            )
+            d_l = float(np.hypot(*(clean_en[k_leg + 1] - clean_en[k_leg])))
+            v_l = d_l / dt_l
+            if t_m == "rapid_transit":
+                return d_l, v_l, "rapid_transit"
+            if t_m == "walking" or v_l <= 3.3:
+                return d_l, v_l, "walking"
+            if v_l <= 8.2:
+                return d_l, v_l, "cycling"
+            return d_l, v_l, "driving"
+
         run_id = 0
         idx = 0
-        while idx < len(sorted_ks):
-            k_start = sorted_ks[idx]
-            mode = transit_interval_modes[k_start]
-            k_end = k_start
+        n_ks = len(sorted_ks)
+        while idx < n_ks:
+            c_start = idx
+            c_end = idx
+            is_rapid_chain = transit_interval_modes[sorted_ks[c_start]] == "rapid_transit"
             while (
-                idx + 1 < len(sorted_ks)
-                and sorted_ks[idx + 1] == k_end + 1
-                and transit_interval_modes[sorted_ks[idx + 1]] == mode
+                c_end + 1 < n_ks
+                and sorted_ks[c_end + 1] == sorted_ks[c_end] + 1
+                and ((transit_interval_modes[sorted_ks[c_end + 1]] == "rapid_transit") == is_rapid_chain)
             ):
-                idx += 1
-                k_end = sorted_ks[idx]
+                c_end += 1
 
-            pos_slice = list(clean_positions[k_start:k_end + 2])
-            en_slice = clean_en[k_start:k_end + 2]
-            ease_in = bool(cluster_ids[k_start] > 0)
-            ease_out = bool(cluster_ids[k_end + 1] > 0)
-            runs.append(
-                TransitRunInput(
-                    run_id=run_id,
-                    positions=pos_slice,
-                    metric_coords=en_slice,
-                    movement_mode=mode,
-                    ease_in=ease_in,
-                    ease_out=ease_out,
+            chain_ks = sorted_ks[c_start:c_end + 1]
+            if is_rapid_chain:
+                sub_groups = [(chain_ks, "rapid_transit")]
+            elif len(chain_ks) == 1:
+                d_1, v_1, b_1 = _leg_kinematics(chain_ks[0])
+                first_m = transit_interval_modes[chain_ks[0]]
+                if first_m == "walking" or (first_m == "cycling" and v_1 <= 3.3 and d_1 <= 110.0):
+                    rm_1 = "walking"
+                else:
+                    rm_1 = b_1
+                sub_groups = [(chain_ks, rm_1)]
+            else:
+                kins = [_leg_kinematics(k_c) for k_c in chain_ks]
+                buckets = [it[2] for it in kins]
+                # Smooth isolated 1-leg minor GPS boundary flicker (<85 m) between two identical modes
+                for bi in range(1, len(buckets) - 1):
+                    d_b, v_b, b_cur = kins[bi]
+                    if (
+                        buckets[bi - 1] == buckets[bi + 1]
+                        and b_cur != buckets[bi - 1]
+                        and d_b < 85.0
+                        and not (buckets[bi - 1] == "walking" and v_b >= 4.4)
+                    ):
+                        buckets[bi] = buckets[bi - 1]
+
+                sub_groups = []
+                g_start = 0
+                for bi in range(1, len(chain_ks)):
+                    prev_b = buckets[g_start]
+                    cur_b = buckets[bi]
+                    if cur_b == prev_b:
+                        continue
+                    d_cur, v_cur, _ = kins[bi]
+                    next_same = (bi + 1 < len(chain_ks)) and (buckets[bi + 1] == cur_b)
+                    strong_jump = (
+                        (prev_b == "walking" and v_cur >= 4.3 and d_cur >= 75.0)
+                        or (cur_b == "walking" and v_cur <= 2.4 and d_cur >= 65.0)
+                        or (prev_b == "cycling" and cur_b == "driving" and v_cur >= 9.0 and d_cur >= 120.0)
+                        or (prev_b == "driving" and cur_b == "cycling" and v_cur <= 6.5 and d_cur >= 100.0)
+                    )
+                    if next_same or strong_jump:
+                        sub_groups.append((chain_ks[g_start:bi], prev_b))
+                        g_start = bi
+                sub_groups.append((chain_ks[g_start:], buckets[g_start]))
+
+            for grp_ks, grp_mode in sub_groups:
+                gk0 = grp_ks[0]
+                gk1 = grp_ks[-1]
+                pos_slice = list(clean_positions[gk0:gk1 + 2])
+                en_slice = clean_en[gk0:gk1 + 2]
+                runs.append(
+                    TransitRunInput(
+                        run_id=run_id,
+                        positions=pos_slice,
+                        metric_coords=en_slice,
+                        movement_mode=grp_mode,
+                        ease_in=bool(cluster_ids[gk0] > 0),
+                        ease_out=bool(cluster_ids[gk1 + 1] > 0),
+                    )
                 )
-            )
-            run_intervals[run_id] = list(range(k_start, k_end + 1))
-            run_id += 1
-            idx += 1
+                run_intervals[run_id] = list(grp_ks)
+                run_id += 1
+
+            idx = c_end + 1
 
         return runs, run_intervals
+
+    @staticmethod
+    def _resolve_anchor_on_street_or_hub(
+        t_val: float,
+        nk: int,
+        mode: str,
+        cls_cid: Optional[int],
+        clean_positions: Sequence[PositionRecord],
+        clean_en: np.ndarray,
+        clean_ts: np.ndarray,
+        session_ids: np.ndarray,
+        clusters: dict[int, DwellCluster],
+        network_routes: dict[int, ParameterizedRoute],
+        local_matcher: Optional[LocalNetworkMatcher],
+    ) -> tuple[float, float, float, float, float, bool]:
+        """Resolve an anchor-based record onto its Stay-Hub centroid or matched sidewalk/lane route."""
+        if cls_cid is not None and cls_cid in clusters:
+            cl = clusters[cls_cid]
+            az, spd = _anchor_local_azimuth_and_speed(nk, clean_en, clean_ts, session_ids, True)
+            return cl.latitude, cl.longitude, az, spd, cl.sigma_dwell_m, True
+
+        is_stat = mode == "stationary"
+        az, spd = _anchor_local_azimuth_and_speed(nk, clean_en, clean_ts, session_ids, is_stat)
+        anchor = clean_positions[nk]
+        lat, lon = float(anchor.latitude), float(anchor.longitude)
+
+        if not is_stat:
+            chosen_route: Optional[ParameterizedRoute] = None
+            if t_val >= float(clean_ts[nk]) and nk in network_routes:
+                chosen_route = network_routes[nk]
+            elif t_val < float(clean_ts[nk]) and (nk - 1) in network_routes:
+                chosen_route = network_routes[nk - 1]
+            elif nk in network_routes:
+                chosen_route = network_routes[nk]
+            elif (nk - 1) in network_routes:
+                chosen_route = network_routes[nk - 1]
+
+            if chosen_route is not None:
+                rs = chosen_route.evaluate(t_val)
+                lat, lon = rs.latitude, rs.longitude
+                az = rs.azimuth_deg
+                spd = round(rs.speed_mps, 4)
+            elif local_matcher is not None and local_matcher.is_ready:
+                hdg = az if spd > 0.25 else None
+                snapped = local_matcher.snap_point_wgs84(
+                    float(clean_en[nk, 0]),
+                    float(clean_en[nk, 1]),
+                    movement_mode=mode,
+                    heading_deg=hdg,
+                )
+                if snapped is None and mode == "rapid_transit":
+                    # Station entrance pin without railway layer: snap cleanly to adjacent public sidewalk
+                    snapped = local_matcher.snap_point_wgs84(
+                        float(clean_en[nk, 0]),
+                        float(clean_en[nk, 1]),
+                        movement_mode="walking",
+                        heading_deg=hdg,
+                    )
+                if snapped is not None:
+                    lat, lon = snapped
+
+        return lat, lon, az, spd, 0.0, is_stat
 
     @staticmethod
     def _reconstruct_single_measure(
@@ -749,6 +1166,8 @@ class MergeEngine:
         q95_by_mode: dict[str, float],
         projector: MetricProjector,
         options: EngineOptions,
+        local_matcher: Optional[LocalNetworkMatcher] = None,
+        suppressed_rapid_intervals: Optional[set[int]] = None,
     ) -> MergedRecord:
         cls = classify_measure_record(
             timestamp=meas.timestamp,
@@ -804,10 +1223,19 @@ class MergeEngine:
 
         if regime == "exact_match":
             nk = int(cls.nearest_anchor_idx or 0)
-            anchor = clean_positions[nk]
-            lat, lon = float(anchor.latitude), float(anchor.longitude)
-            is_stat = mode == "stationary"
-            az, spd = _anchor_local_azimuth_and_speed(nk, clean_en, clean_ts, session_ids, is_stat)
+            lat, lon, az, spd, _, _ = MergeEngine._resolve_anchor_on_street_or_hub(
+                t_val=t_val,
+                nk=nk,
+                mode=mode,
+                cls_cid=cls_cid,
+                clean_positions=clean_positions,
+                clean_en=clean_en,
+                clean_ts=clean_ts,
+                session_ids=session_ids,
+                clusters=clusters,
+                network_routes=network_routes,
+                local_matcher=local_matcher,
+            )
             dt_near = abs(t_val - float(clean_ts[nk]))
             sig_p0, sig_c0, stp_cap = compute_unnormalized_sigmas(
                 regime="exact_match",
@@ -818,7 +1246,15 @@ class MergeEngine:
                 nearest_dt_s=dt_near,
                 local_speed_mps=spd,
             )
-            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(sig_p0, sig_c0, q95_m, stp_cap)
+            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(
+                sig_p0,
+                sig_c0,
+                q95_m,
+                stp_cap,
+                regime="exact_match",
+                location_method="exact_match",
+                gap_seconds=cls.gap_seconds,
+            )
             return MergedRecord(
                 source_row=meas.source_row,
                 timestamp=t_val,
@@ -846,10 +1282,12 @@ class MergeEngine:
         if regime == "dwell_hold":
             pk = int(cls.prev_anchor_idx or 0)
             xk = int(cls.next_anchor_idx or pk)
+            cl_pts = 2
             if cls_cid is not None and cls_cid in clusters:
                 cl = clusters[cls_cid]
                 lat, lon = cl.latitude, cl.longitude
                 sig_dw = cl.sigma_dwell_m
+                cl_pts = int(getattr(cl, "point_count", 2) or 2)
             else:
                 wa = 1.0 / (float(clean_sigmas[pk]) ** 2)
                 wb = 1.0 / (float(clean_sigmas[xk]) ** 2)
@@ -867,7 +1305,16 @@ class MergeEngine:
                 t_b=float(clean_ts[xk]),
                 sigma_dwell_m=sig_dw,
             )
-            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(sig_p0, sig_c0, q95_m, stp_cap)
+            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(
+                sig_p0,
+                sig_c0,
+                q95_m,
+                stp_cap,
+                regime="dwell_hold",
+                location_method="dwell_cluster",
+                cluster_point_count=cl_pts,
+                gap_seconds=cls.gap_seconds,
+            )
             dwell_notes = (
                 "extended_stationary_dwell"
                 if (not notes and (cls.gap_seconds or 0.0) > 3600.0)
@@ -902,11 +1349,63 @@ class MergeEngine:
             xk = int(cls.next_anchor_idx or (pk + 1))
             net_route = network_routes.get(pk)
             if net_route is not None:
+                if net_route.location_method == "hmm_rail_underground" and (
+                    bool(getattr(options, "smart_autopilot", False))
+                    or bool(getattr(options, "auto_fetch_osm_streets", False))
+                ):
+                    return MergedRecord(
+                        source_row=meas.source_row,
+                        timestamp=t_val,
+                        datetime_utc=meas.datetime_utc,
+                        latitude=None,
+                        longitude=None,
+                        values=dict(meas.values),
+                        numeric_values=dict(meas.numeric_values),
+                        regime="unresolved_gap",
+                        location_method="unresolved",
+                        movement_mode="rapid_transit",
+                        confidence_score=0,
+                        uncertainty_radius_95_m=None,
+                        sigma_along_m=None,
+                        sigma_cross_m=None,
+                        azimuth_deg=0.0,
+                        speed_mps=None,
+                        gap_seconds=cls.gap_seconds,
+                        anchor_distance_m=cls.anchor_distance_m,
+                        session_id=cls.session_id,
+                        dwell_cluster_id=None,
+                        notes="underground_subway_tunnel_no_surface_gnss",
+                    )
                 rs = net_route.evaluate(t_val)
                 lat, lon = rs.latitude, rs.longitude
                 az = rs.azimuth_deg
                 spd = round(rs.speed_mps, 4)
                 loc_m = net_route.location_method
+                mode = net_route.movement_mode
+            elif suppressed_rapid_intervals is not None and pk in suppressed_rapid_intervals:
+                return MergedRecord(
+                    source_row=meas.source_row,
+                    timestamp=t_val,
+                    datetime_utc=meas.datetime_utc,
+                    latitude=None,
+                    longitude=None,
+                    values=dict(meas.values),
+                    numeric_values=dict(meas.numeric_values),
+                    regime="unresolved_gap",
+                    location_method="unresolved",
+                    movement_mode="unknown",
+                    confidence_score=0,
+                    uncertainty_radius_95_m=None,
+                    sigma_along_m=None,
+                    sigma_cross_m=None,
+                    azimuth_deg=0.0,
+                    speed_mps=None,
+                    gap_seconds=cls.gap_seconds,
+                    anchor_distance_m=cls.anchor_distance_m,
+                    session_id=cls.session_id,
+                    dwell_cluster_id=None,
+                    notes="underground_or_unrouted_rapid_gap",
+                )
             else:
                 s_start, _, s_curve = session_slices[cls.session_id]
                 fs = s_curve.evaluate_interval(pk - s_start, t_val)
@@ -927,7 +1426,15 @@ class MergeEngine:
                 sigma_b_m=float(clean_sigmas[xk]),
                 chord_dist_m=chord_m,
             )
-            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(sig_p0, sig_c0, q95_m, stp_cap)
+            sig_a, sig_c, r95, conf = scale_uncertainty_to_95(
+                sig_p0,
+                sig_c0,
+                q95_m,
+                stp_cap,
+                regime="transit_interpolated",
+                location_method=loc_m,
+                gap_seconds=cls.gap_seconds,
+            )
             return MergedRecord(
                 source_row=meas.source_row,
                 timestamp=t_val,
@@ -954,18 +1461,20 @@ class MergeEngine:
 
         # boundary_hold (including opt-in coarse_long_gap_hold)
         nk = int(cls.nearest_anchor_idx or 0)
-        if cls_cid is not None and cls_cid in clusters:
-            cl = clusters[cls_cid]
-            lat, lon = cl.latitude, cl.longitude
-            sig_anchor = cl.sigma_dwell_m
-            is_stat_cl = True
-        else:
-            anchor = clean_positions[nk]
-            lat, lon = float(anchor.latitude), float(anchor.longitude)
-            sig_anchor = float(clean_sigmas[nk])
-            is_stat_cl = mode == "stationary"
-
-        az, spd = _anchor_local_azimuth_and_speed(nk, clean_en, clean_ts, session_ids, is_stat_cl)
+        lat, lon, az, spd, dw_sig, is_stat_cl = MergeEngine._resolve_anchor_on_street_or_hub(
+            t_val=t_val,
+            nk=nk,
+            mode=mode,
+            cls_cid=cls_cid,
+            clean_positions=clean_positions,
+            clean_en=clean_en,
+            clean_ts=clean_ts,
+            session_ids=session_ids,
+            clusters=clusters,
+            network_routes=network_routes,
+            local_matcher=local_matcher,
+        )
+        sig_anchor = dw_sig if (cls_cid is not None and cls_cid in clusters) else float(clean_sigmas[nk])
         dt_near = abs(t_val - float(clean_ts[nk]))
         sig_p0, sig_c0, stp_cap = compute_unnormalized_sigmas(
             regime="boundary_hold",
@@ -977,7 +1486,15 @@ class MergeEngine:
             local_speed_mps=spd,
             is_stationary_cluster=is_stat_cl,
         )
-        sig_a, sig_c, r95, conf = scale_uncertainty_to_95(sig_p0, sig_c0, q95_m, stp_cap)
+        sig_a, sig_c, r95, conf = scale_uncertainty_to_95(
+            sig_p0,
+            sig_c0,
+            q95_m,
+            stp_cap,
+            regime="boundary_hold",
+            location_method="boundary_anchor_hold",
+            gap_seconds=dt_near,
+        )
         return MergedRecord(
             source_row=meas.source_row,
             timestamp=t_val,
@@ -1016,6 +1533,7 @@ class MergeEngine:
         numeric_fields: Sequence[str],
         q95_by_mode: dict[str, float],
         options: EngineOptions,
+        suppressed_rapid_intervals: Optional[set[int]] = None,
     ) -> list[TrajectorySegment]:
         resolved_recs = [r for r in merged_records if r.latitude is not None and r.longitude is not None]
         rec_ts = [float(r.timestamp) for r in resolved_recs]
@@ -1025,13 +1543,16 @@ class MergeEngine:
         seg_id = 1
 
         for k in sorted(transit_interval_modes.keys()):
+            net_route = network_routes.get(k)
+            if net_route is None and suppressed_rapid_intervals is not None and k in suppressed_rapid_intervals:
+                continue
+
             t_start = float(clean_ts[k])
             t_end = float(clean_ts[k + 1])
             dur_s = max(1e-6, t_end - t_start)
             sess_id = int(session_ids[k])
-            mode = transit_interval_modes[k]
+            mode = net_route.movement_mode if net_route is not None else transit_interval_modes[k]
 
-            net_route = network_routes.get(k)
             if net_route is not None:
                 coords = list(net_route.wgs84_vertices)
                 loc_m = net_route.location_method
@@ -1082,6 +1603,9 @@ class MergeEngine:
                     sc0,
                     q95_by_mode.get(mode, RAYLEIGH_Q95_UNIT),
                     stp_c,
+                    regime="transit_interpolated",
+                    location_method=loc_m,
+                    gap_seconds=dur_s,
                 )
                 mean_conf = float(conf_mid)
                 mean_unc = float(r95_mid)

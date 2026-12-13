@@ -473,12 +473,17 @@ def compute_unnormalized_sigmas(
         )
         sig_par = min(math.sqrt(par_var), math.sqrt(a_stp_sq))
 
-        if location_method in {"hmm_local_network", "hmm_osrm_network"}:
+        if location_method in {
+            "hmm_local_network",
+            "hmm_osrm_network",
+            "osrm_network",
+            "hmm_rail_surface",
+        }:
             perp_var = (
-                4.5 ** 2
-                + ((1.0 - u) ** 2) * (min(sa, 6.0) ** 2)
-                + (u * u) * (min(sb, 6.0) ** 2)
-                + 0.15 * d_perp * dt * bridge
+                3.6 ** 2
+                + ((1.0 - u) ** 2) * (min(sa, 5.5) ** 2)
+                + (u * u) * (min(sb, 5.5) ** 2)
+                + 0.12 * d_perp * dt * bridge
             )
             sig_perp = min(math.sqrt(perp_var), sig_par)
         else:
@@ -547,7 +552,7 @@ def calibrate_conformal_q95_by_mode(
         return default_map
 
     eval_method = method.strip().lower()
-    if eval_method in {"offline_hmm_network", "online_osrm_network"}:
+    if eval_method in {"offline_hmm_network", "online_osrm_network", "auto_osm_network"}:
         eval_method = "auto_hybrid"
 
     all_scores: list[float] = []
@@ -641,17 +646,55 @@ def scale_uncertainty_to_95(
     sig_perp_0: float,
     q95_mode: float,
     stp_cap_95_m: Optional[float] = None,
+    *,
+    regime: str = "",
+    location_method: str = "",
+    cluster_point_count: int = 0,
+    gap_seconds: Optional[float] = None,
 ) -> tuple[float, float, float, int]:
     """Scale unnormalized sigmas by conformal multiplier into (sigma_along, sigma_cross, R95, confidence)."""
     q_val = max(0.5, float(q95_mode))
-    rho = q_val / RAYLEIGH_Q95_UNIT
-    sig_along = max(0.1, rho * float(sig_par_0))
-    sig_cross = max(0.1, min(sig_along, rho * float(sig_perp_0)))
+    is_net_locked = location_method in {
+        "hmm_local_network",
+        "hmm_osrm_network",
+        "osrm_network",
+        "hmm_rail_surface",
+    }
+    # Network-locked routes constrain perpendicular street error independently of free-space q95 corner-cutting
+    rho_par = q_val / RAYLEIGH_Q95_UNIT
+    rho_perp = min(rho_par, 1.35) if is_net_locked else rho_par
 
+    sig_along = max(0.1, rho_par * float(sig_par_0))
+    sig_cross = max(0.1, min(sig_along, rho_perp * float(sig_perp_0)))
     r95 = q_val * math.hypot(float(sig_par_0), float(sig_perp_0))
+
     if stp_cap_95_m is not None and math.isfinite(float(stp_cap_95_m)):
         r95 = min(r95, float(stp_cap_95_m))
+        if sig_along > (r95 / CHI2_2D_95_SCALE) * 1.25:
+            sig_along = max(sig_cross, (r95 / CHI2_2D_95_SCALE) * 1.15)
     r95 = max(0.1, r95)
 
-    conf = int(max(1, min(100, round(100.0 * math.exp(-r95 / 120.0)))))
+    if not regime and not location_method:
+        conf = int(max(1, min(100, round(100.0 * math.exp(-r95 / 120.0)))))
+    elif regime == "exact_match":
+        r_eff = min(r95, CHI2_2D_95_SCALE * sig_cross + 1.5)
+        conf = int(max(35, min(99, round(100.0 * math.exp(-r_eff / 175.0)))))
+    elif regime == "dwell_hold":
+        support_bonus = min(5.0, 1.8 * math.log10(max(1, int(cluster_point_count))))
+        r_hub = min(r95, CHI2_2D_95_SCALE * sig_cross)
+        raw_c = 100.0 * math.exp(-r_hub / 185.0) + support_bonus
+        if gap_seconds is not None and float(gap_seconds) > 3600.0:
+            raw_c -= min(8.0, (float(gap_seconds) - 3600.0) / 3600.0)
+        conf = int(max(45, min(98, round(raw_c))))
+    elif is_net_locked:
+        r_cross_95 = CHI2_2D_95_SCALE * sig_cross
+        gap_pen = min(14.0, max(0.0, float(gap_seconds or 0.0)) / 90.0)
+        r_eff = 0.70 * r_cross_95 + 0.30 * min(r95, 85.0)
+        raw_c = 100.0 * math.exp(-r_eff / 170.0) - 0.5 * gap_pen
+        conf = int(max(40, min(95, round(raw_c))))
+    elif regime == "transit_interpolated":
+        conf = int(max(15, min(88, round(100.0 * math.exp(-r95 / 140.0)))))
+    else:
+        conf = int(max(1, min(100, round(100.0 * math.exp(-r95 / 120.0)))))
+
     return round(sig_along, 3), round(sig_cross, 3), round(r95, 3), conf
