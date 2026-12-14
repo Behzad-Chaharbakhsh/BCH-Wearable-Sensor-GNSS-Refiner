@@ -8,7 +8,7 @@ author=Behzad Chaharbakhsh
 email=b.chaharbakhsh@studenti.polito.it
 about=BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) scientifically refines noisy, sparse urban wearable and mobile sensor GPS/GNSS trajectories, snaps pedestrian, cycling, vehicular, and rail legs onto real OpenStreetMap sidewalks, traffic lanes, and surface tracks with quantified 95 percent spatial uncertainty, and exports publication-grade maps, embedded GeoPackage projects, charts, and scientific HTML5 reports in QGIS.
     Supported inputs include Plume Labs Flow / Flow 2, generic wearable and mobile air-quality or microclimate CSVs, KML, GPX, and GeoJSON tracks. Core mathematical methods include Smart AutoPilot parameter inference, live OpenStreetMap street and rail corridor download/caching, iterative multipath spike peeling, Stay-Point M-estimator clustering, Space-Time Prism regime classification, Turn-Damped Monotone Cubic Hermite (PCHIP), Adaptive Rauch-Tung-Striebel (RTS) Kalman smoothing, Global Hidden Markov Model (HMM) Viterbi map-matching with global right/left-hand sidewalk and lane offsets, conformal uncertainty calibration, and automated spatial cross-validation.
-    Author: Behzad Chaharbakhsh (ORCID: https://orcid.org/0009-0001-7334-3069; M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino). Independent open-source software developed in a personal capacity without institutional sponsorship or endorsement. Compatible with QGIS 3.28+ (Qt5) and QGIS 4.x (Qt6) using only stock QGIS libraries. Please cite via CITATION.cff.
+    Author: Behzad Chaharbakhsh (DOI: https://doi.org/10.5281/zenodo.25201600; ORCID: https://orcid.org/0009-0001-7334-3069; M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino). Independent open-source software developed in a personal capacity without institutional sponsorship or endorsement. Compatible with QGIS 3.28+ (Qt5) and QGIS 4.x (Qt6) using only stock QGIS libraries. Please cite via DOI 10.5281/zenodo.25201600 / CITATION.cff.
 tracker=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/issues
 repository=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
 homepage=https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
@@ -26,7 +26,7 @@ changelog=1.2.0 - Scientific GPS/GNSS Refinement, Global Sidewalk & Lane Map-Mat
     - Added raw_latitude, raw_longitude, raw_gps_accuracy_m, refinement_shift_m, refinement_status, and scientific_method provenance columns to refined exports
     - Embedded full QGIS project XML (qgis_projects) and default layer_styles directly inside exported GeoPackage (.gpkg) bundles
     - Added hard vector SVG map-frame clipping, complete multi-map ZIP exports with sparklines and Raw GPS vs Refined diagnostic plates, 4-zone readable kinematics charts, active-pollutant channel sync in HTML5 reports, and live dual-stage OpenStreetMap download progress
-    - Added author ORCID (0009-0001-7334-3069) and one-click BibTeX / APA academic citation tools
+    - Added official Zenodo software DOI (10.5281/zenodo.25201600), author ORCID (0009-0001-7334-3069), and one-click BibTeX / APA / DOI academic citation tools
     1.1.0 - Smart AutoPilot, Auto OpenStreetMap Street Routing & Stationary Hub Cartography:
     - Added Smart AutoPilot to infer sensor cadence automatically and hold multi-hour stationary stays without manual parameter tuning
     - Added automatic OpenStreetMap street-network download and caching via Overpass API

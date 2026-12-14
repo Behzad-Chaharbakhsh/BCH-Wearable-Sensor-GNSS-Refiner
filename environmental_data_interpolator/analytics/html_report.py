@@ -738,17 +738,20 @@ def _build_provenance_section(result: MergeResult, theme_obj: ChartTheme) -> str
 
     bibtex_txt = (
         "@software{chaharbakhsh_2026_bch_gnss_refiner,\n"
-        "  author  = {Chaharbakhsh, Behzad},\n"
-        "  title   = {BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)},\n"
-        "  version = {1.2.0},\n"
-        "  year    = {2026},\n"
-        "  note    = {Official QGIS Plugin #7223; ORCID: 0009-0001-7334-3069; "
-        "github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}\n"
+        "  author    = {Chaharbakhsh, Behzad},\n"
+        "  title     = {BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)},\n"
+        "  version   = {1.2.0},\n"
+        "  year      = {2026},\n"
+        "  publisher = {Zenodo},\n"
+        "  doi       = {10.5281/zenodo.25201600},\n"
+        "  note      = {Official QGIS Plugin #7223; DOI: doi.org/10.5281/zenodo.25201600; "
+        "ORCID: 0009-0001-7334-3069; github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}\n"
         "}"
     )
     apa_txt = (
         "Chaharbakhsh, B. (2026). BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
-        "(Version 1.2.0) [QGIS Plugin #7223]. ORCID: 0009-0001-7334-3069. "
+        "(Version 1.2.0) [QGIS Plugin #7223]. Zenodo. DOI: 10.5281/zenodo.25201600 "
+        "(doi.org/10.5281/zenodo.25201600). ORCID: 0009-0001-7334-3069. "
         "Repository: github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner"
     )
 
@@ -761,8 +764,10 @@ def _build_provenance_section(result: MergeResult, theme_obj: ChartTheme) -> str
         f'<ul class="audit-list">{"".join(msg_items)}</ul>'
         "</section>"
         '<section class="section">'
-        "<h2>7. Academic Attribution, Author ORCID &amp; Software Citation</h2>"
+        "<h2>7. Academic Attribution, Official DOI, Author ORCID &amp; Software Citation</h2>"
         "<p><strong>Author:</strong> Behzad Chaharbakhsh &bull; "
+        "<strong>Official DOI (Zenodo):</strong> <code>10.5281/zenodo.25201600</code> "
+        "(doi.org/10.5281/zenodo.25201600) &bull; "
         "<strong>ORCID iD:</strong> <code>0009-0001-7334-3069</code> (orcid.org/0009-0001-7334-3069) &bull; "
         "<strong>Official QGIS Repository:</strong> Plugin #7223</p>"
         '<p class="note-text">'
@@ -830,6 +835,7 @@ def generate_html_report(
         f"{ch_badge}"
         f'          <span class="badge">Theme: {_esc(theme_obj.name)}</span>\n'
         f'          <span class="badge">{_esc(epsg_badge)}</span>\n'
+        '          <span class="badge">DOI: 10.5281/zenodo.25201600</span>\n'
         '          <span class="badge">ORCID: 0009-0001-7334-3069</span>\n'
         f"          <span>{_esc(utc_span)}</span>\n"
         "        </div>\n"
@@ -844,7 +850,8 @@ def generate_html_report(
         f"    {_build_provenance_section(eff_result, theme_obj)}\n"
         '    <footer class="report-footer">\n'
         "      Generated offline by BCH Wearable &amp; Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
-        "(Behzad Chaharbakhsh &bull; ORCID: 0009-0001-7334-3069) &bull; Licensed under GPL-3.0-or-later\n"
+        "(Behzad Chaharbakhsh &bull; DOI: 10.5281/zenodo.25201600 &bull; ORCID: 0009-0001-7334-3069) "
+        "&bull; Licensed under GPL-3.0-or-later\n"
         "    </footer>\n"
         "  </div>\n"
         "</body>\n"

@@ -2,7 +2,7 @@
 
 **Author:** Behzad Chaharbakhsh — ORCID: [https://orcid.org/0009-0001-7334-3069](https://orcid.org/0009-0001-7334-3069)  
 *M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino (Turin, Italy)*  
-**Software Artifact:** `BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)` (`environmental_data_interpolator`, v1.2.0, Official QGIS Plugin `#7223`, `QGIS 3.28+`)  
+**Software Artifact:** `BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)` (`environmental_data_interpolator`, v1.2.0, Official DOI: [`10.5281/zenodo.25201600`](https://doi.org/10.5281/zenodo.25201600), Official QGIS Plugin `#7223`, `QGIS 3.28+` & `4.x`)  
 *Disclaimer: Independent open-source software project developed solely in a personal capacity, without official institutional affiliation with, sponsorship from, or endorsement by Politecnico di Torino or any other organization.*
 
 ---

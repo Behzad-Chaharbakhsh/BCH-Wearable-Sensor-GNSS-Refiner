@@ -48,15 +48,16 @@ It runs **100% out-of-the-box on stock QGIS installations** across Windows, macO
 
 Citation is appreciated when the plugin contributes to a publication, thesis, technical report, or presentation:
 
-> Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. ORCID: https://orcid.org/0009-0001-7334-3069. https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner
+> Chaharbakhsh, B. (2026). *BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)* (Version 1.2.0) [QGIS Plugin #7223]. Zenodo. https://doi.org/10.5281/zenodo.25201600 (ORCID: https://orcid.org/0009-0001-7334-3069)
 
-Machine-readable citation metadata is available in `CITATION.cff` (plus one-click **Copy BibTeX** / **Copy APA** buttons in the **Info** tab). Citation is a request and is not an additional condition of the GNU GPL.
+Machine-readable citation metadata is available in `CITATION.cff` (plus one-click **Copy BibTeX** / **Copy APA** / **Copy DOI** buttons in the **Info** tab). Citation is a request and is not an additional condition of the GNU GPL.
 
 ---
 
 ## Developer
 
 - **Developer:** Behzad Chaharbakhsh (`b.chaharbakhsh@studenti.polito.it`)
+- **Official Software DOI (Zenodo):** https://doi.org/10.5281/zenodo.25201600 (`10.5281/zenodo.25201600`)
 - **ORCID iD:** https://orcid.org/0009-0001-7334-3069
 - **Academic Status:** M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino (Turin, Italy)
 - **GitHub:** https://github.com/Behzad-Chaharbakhsh

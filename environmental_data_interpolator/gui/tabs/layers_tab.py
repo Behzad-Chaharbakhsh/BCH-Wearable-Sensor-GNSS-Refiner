@@ -164,7 +164,12 @@ class _StatusLogBrowser(QTextBrowser):
             parts.append(
                 f"<div style='margin-top:4px; color:{t['muted']}; font-size:7.3pt;'>{recent}</div>"
             )
-        parts.append("</div>")
+        parts.append(
+            f"<div style='margin-top:4px; padding-top:3px; border-top:1px solid {bdr}; "
+            f"color:{t['muted']}; font-size:7.2pt;'>"
+            "<b>Cite:</b> DOI <code>10.5281/zenodo.25201600</code> &middot; "
+            "ORCID <code>0009-0001-7334-3069</code></div></div>"
+        )
         self.setHtml("".join(parts))
 
 

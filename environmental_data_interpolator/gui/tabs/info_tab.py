@@ -23,6 +23,8 @@ from ..widgets.branding import (
     AUTHOR_ORCID_ID,
     AUTHOR_ORCID_URL,
     OFFICIAL_QGIS_PLUGIN_URL,
+    OFFICIAL_ZENODO_DOI,
+    OFFICIAL_ZENODO_DOI_URL,
     OWNER_GITHUB_URL,
     PLUGIN_DISPLAY_NAME,
     PLUGIN_GITHUB_URL,
@@ -35,7 +37,7 @@ if TYPE_CHECKING:
 
 ACADEMIC_APA_CITATION = (
     f"Chaharbakhsh, B. (2026). {PLUGIN_DISPLAY_NAME} (Version 1.2.0) [Computer software]. "
-    f"Official QGIS Plugin Repository (#7223). {OFFICIAL_QGIS_PLUGIN_URL} "
+    f"Zenodo / Official QGIS Plugin Repository (#7223). {OFFICIAL_ZENODO_DOI_URL} "
     f"(ORCID: {AUTHOR_ORCID_URL})"
 )
 
@@ -45,9 +47,11 @@ ACADEMIC_BIBTEX_CITATION = (
     f"  title        = {{{PLUGIN_DISPLAY_NAME}}},\n"
     "  year         = {2026},\n"
     "  version      = {1.2.0},\n"
-    "  publisher    = {Official QGIS Plugin Repository (Plugin \\#7223)},\n"
-    f"  url          = {{{OFFICIAL_QGIS_PLUGIN_URL}}},\n"
-    f"  note         = {{GitHub: {PLUGIN_GITHUB_URL} ; Author ORCID: {AUTHOR_ORCID_URL}}}\n"
+    "  publisher    = {Zenodo / Official QGIS Plugin Repository (Plugin \\#7223)},\n"
+    f"  doi          = {{{OFFICIAL_ZENODO_DOI}}},\n"
+    f"  url          = {{{OFFICIAL_ZENODO_DOI_URL}}},\n"
+    f"  note         = {{QGIS Repo: {OFFICIAL_QGIS_PLUGIN_URL} ; GitHub: {PLUGIN_GITHUB_URL} ; "
+    f"ORCID: {AUTHOR_ORCID_URL}}}\n"
     "}"
 )
 
@@ -67,7 +71,7 @@ def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
   <p>
     Publication-grade scientific GPS/GNSS trajectory refinement, multimodal sidewalk/lane/rail
     map-matching, split conformal 95% uncertainty quantification, spatial holdout cross-validation,
-    and vector cartography for wearable and mobile environmental sensors in QGIS 3.28+
+    and vector cartography for wearable and mobile environmental sensors in QGIS 3.28+ &amp; QGIS 4.x
     (Qt5 &amp; Qt6 compatible, zero external <code style="{c_style}">pip</code> packages required).
   </p>
 
@@ -89,18 +93,19 @@ def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
         (<code style="{c_style}">env_data_interpolator</code>).</li>
   </ul>
 
-  <h4 style="color: {t['h4']};">How to Cite This Software (Academic Standard)</h4>
+  <h4 style="color: {t['h4']};">How to Cite This Software (Official DOI &amp; ORCID)</h4>
   <p>
     <b>APA / Harvard:</b><br/>
     Chaharbakhsh, B. (2026). <i>{PLUGIN_DISPLAY_NAME}</i> (Version 1.2.0) [Computer software].
+    Zenodo &middot; DOI: <a style="{a_style}" href="{OFFICIAL_ZENODO_DOI_URL}"><b>{OFFICIAL_ZENODO_DOI}</b></a> &middot;
     Official QGIS Plugin <a style="{a_style}" href="{OFFICIAL_QGIS_PLUGIN_URL}">#7223</a> &middot;
-    ORCID: <a style="{a_style}" href="{AUTHOR_ORCID_URL}">{AUTHOR_ORCID_ID}</a> &middot;
-    GitHub: <a style="{a_style}" href="{PLUGIN_GITHUB_URL}">{PLUGIN_GITHUB_URL}</a>.
+    ORCID: <a style="{a_style}" href="{AUTHOR_ORCID_URL}">{AUTHOR_ORCID_ID}</a>.
     <br/>
-    <span style="color: {t['muted']};"><i>Machine-readable citation metadata (CFF 1.2.0) is bundled in
-    <code style="{c_style}">CITATION.cff</code> (Zenodo DOI-ready). Use the buttons above to copy
-    formatted BibTeX or APA citations directly to your clipboard. Citation is a scientific courtesy
-    request and is not an additional condition of the GNU GPL.</i></span>
+    <span style="color: {t['muted']};"><i>Machine-readable citation metadata (CFF 1.2.0 with Zenodo DOI
+    <code style="{c_style}">{OFFICIAL_ZENODO_DOI}</code>) is bundled in
+    <code style="{c_style}">CITATION.cff</code>. Use the buttons above to copy formatted BibTeX, APA,
+    or the DOI URL directly to your clipboard. Citation is a scientific courtesy request and is not an
+    additional condition of the GNU GPL.</i></span>
   </p>
 
   <h4 style="color: {t['h4']};">Institutional Disclaimer &amp; License</h4>
@@ -117,7 +122,7 @@ def _build_info_overview_html(widget: Optional[QWidget] = None) -> str:
 
 
 class InfoTab(QWidget):
-    """Modular Info tab presenting author ORCID credentials, one-click BibTeX/APA citation, and license."""
+    """Modular Info tab presenting author DOI/ORCID credentials, one-click BibTeX/APA citation, and license."""
 
     def __init__(
         self,
@@ -131,7 +136,7 @@ class InfoTab(QWidget):
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(10)
 
-        author_group = QGroupBox("Author, ORCID && Academic Citation", self)
+        author_group = QGroupBox("Author, Official DOI, ORCID && Academic Citation", self)
         a_col = QVBoxLayout(author_group)
         a_col.setSpacing(8)
 
@@ -154,14 +159,24 @@ class InfoTab(QWidget):
         a_col.addLayout(a_row)
 
         cite_btns = QHBoxLayout()
-        self.copy_bibtex_button = QPushButton("Copy BibTeX Citation", author_group)
-        self.copy_apa_button = QPushButton("Copy APA Citation", author_group)
-        self.copy_bibtex_button.setToolTip("Copy standard LaTeX/BibTeX @software entry (with ORCID) to clipboard.")
-        self.copy_apa_button.setToolTip("Copy standard APA 7th edition software citation (with ORCID) to clipboard.")
+        self.copy_bibtex_button = QPushButton("Copy BibTeX", author_group)
+        self.copy_apa_button = QPushButton("Copy APA", author_group)
+        self.copy_doi_button = QPushButton("Copy DOI", author_group)
+        self.copy_bibtex_button.setToolTip(
+            "Copy standard LaTeX/BibTeX @software entry (with Zenodo DOI & ORCID) to clipboard."
+        )
+        self.copy_apa_button.setToolTip(
+            "Copy standard APA 7th edition software citation (with Zenodo DOI & ORCID) to clipboard."
+        )
+        self.copy_doi_button.setToolTip(
+            f"Copy official permanent Zenodo DOI ({OFFICIAL_ZENODO_DOI_URL}) to clipboard."
+        )
         self.copy_bibtex_button.clicked.connect(self.copy_bibtex_citation)
         self.copy_apa_button.clicked.connect(self.copy_apa_citation)
+        self.copy_doi_button.clicked.connect(self.copy_doi_url)
         cite_btns.addWidget(self.copy_bibtex_button)
         cite_btns.addWidget(self.copy_apa_button)
+        cite_btns.addWidget(self.copy_doi_button)
         a_col.addLayout(cite_btns)
 
         self.cite_feedback_label = QLabel("", author_group)
@@ -184,7 +199,7 @@ class InfoTab(QWidget):
         win_t = resolve_panel_theme(self, use_base_role=False)
         self.cite_feedback_label.setText(
             f"<small style='color:{win_t['hint_accent']};'>"
-            "&#10003; Copied BibTeX citation (with ORCID) to clipboard.</small>"
+            f"&#10003; Copied BibTeX citation (DOI: {OFFICIAL_ZENODO_DOI}) to clipboard.</small>"
         )
         self.cite_feedback_label.setVisible(True)
         return ACADEMIC_BIBTEX_CITATION
@@ -197,10 +212,23 @@ class InfoTab(QWidget):
         win_t = resolve_panel_theme(self, use_base_role=False)
         self.cite_feedback_label.setText(
             f"<small style='color:{win_t['hint_accent']};'>"
-            "&#10003; Copied APA citation (with ORCID) to clipboard.</small>"
+            f"&#10003; Copied APA citation (DOI: {OFFICIAL_ZENODO_DOI}) to clipboard.</small>"
         )
         self.cite_feedback_label.setVisible(True)
         return ACADEMIC_APA_CITATION
+
+    def copy_doi_url(self) -> str:
+        """Copy official Zenodo DOI URL to system clipboard and return the URL."""
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(OFFICIAL_ZENODO_DOI_URL)
+        win_t = resolve_panel_theme(self, use_base_role=False)
+        self.cite_feedback_label.setText(
+            f"<small style='color:{win_t['hint_accent']};'>"
+            f"&#10003; Copied DOI ({OFFICIAL_ZENODO_DOI_URL}) to clipboard.</small>"
+        )
+        self.cite_feedback_label.setVisible(True)
+        return OFFICIAL_ZENODO_DOI_URL
 
     def refresh_theme_styles(self) -> None:
         """Re-render InfoTab HTML using high-contrast colors matching the active QGIS theme."""
@@ -210,11 +238,17 @@ class InfoTab(QWidget):
             "<span style='background-color:#a6ce39; color:#0f172a; font-weight:bold; "
             "padding:1px 5px; border-radius:3px; font-size:8pt;'>iD</span>"
         )
+        doi_badge = (
+            "<span style='background-color:#0284c7; color:#ffffff; font-weight:bold; "
+            "padding:1px 5px; border-radius:3px; font-size:8pt;'>DOI</span>"
+        )
         self.bio_label.setText(
             f"<span style='color:{win_t['hint_fg']};'>"
             "<b>Behzad Chaharbakhsh</b><br/>"
             "M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, "
             "Politecnico di Torino<br/>"
+            f"{doi_badge} <a style='color:{link_col};' href='{OFFICIAL_ZENODO_DOI_URL}'>"
+            f"<b>{OFFICIAL_ZENODO_DOI}</b></a> &nbsp;|&nbsp; "
             f"{orcid_badge} ORCID: <a style='color:{link_col};' href='{AUTHOR_ORCID_URL}'>"
             f"{AUTHOR_ORCID_ID}</a><br/>"
             f"Email: <a style='color:{link_col};' href='mailto:b.chaharbakhsh@studenti.polito.it'>"

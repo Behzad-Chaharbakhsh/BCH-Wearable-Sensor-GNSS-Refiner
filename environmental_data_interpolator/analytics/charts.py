@@ -1116,7 +1116,11 @@ def _draw_mpl_header_and_footer(
         fontweight="bold",
         color=theme_obj.footer_text_color,
     )
-    right_note = "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)" if include_logo else ""
+    right_note = (
+        "BCH GPS/GNSS Scientific Refiner (EDI) • DOI: 10.5281/zenodo.25201600"
+        if include_logo
+        else ""
+    )
     if right_note:
         ftr_ax.text(
             0.982,
@@ -2331,7 +2335,7 @@ def _qt_header_and_footer(
                 ftr_rect.height(),
             ),
             int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
-            "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)",
+            "BCH GPS/GNSS Scientific Refiner (EDI) • DOI: 10.5281/zenodo.25201600",
         )
     return 108.0, _LOGICAL_H - 96.0
 
