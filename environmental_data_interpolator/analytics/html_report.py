@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace as dc_replace
 from datetime import datetime, timezone
 import html
 import math
 from pathlib import Path
+import re
 from typing import Optional, Sequence
 
 import numpy as np
@@ -233,6 +235,20 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       gap: 18px;
     }}
     .exceed {{ color: var(--warn); font-weight: 700; }}
+    .active-ch-pill {{
+      display: inline-block;
+      margin-left: 7px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      background: var(--primary);
+      color: #ffffff;
+      vertical-align: middle;
+    }}
+    tr.active-channel-row td {{
+      background: var(--plot);
+    }}
     pre.cite-box {{
       margin: 6px 0 0 0;
       padding: 10px 12px;
@@ -257,6 +273,40 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       .section, figure.chart-card {{ break-inside: avoid; }}
     }}
     """
+
+
+def _resolve_primary_report_field(result: MergeResult, target_field: str = "") -> str:
+    """Resolve user-selected numeric pollutant channel for HTML5 primary charts and tables."""
+    num_fields = _resolve_numeric_fields(result)
+    if not num_fields:
+        return ""
+    req = str(target_field or "").strip()
+    if not req:
+        return num_fields[0]
+    for col in num_fields:
+        if col == req:
+            return col
+    req_low = req.lower()
+    for col in num_fields:
+        if col.lower() == req_low:
+            return col
+    req_norm = re.sub(r"[^a-z0-9]+", "", req_low)
+    if req_norm:
+        for col in num_fields:
+            col_norm = re.sub(r"[^a-z0-9]+", "", col.lower())
+            if col_norm == req_norm or col_norm.startswith(req_norm) or req_norm in col_norm:
+                return col
+    return num_fields[0]
+
+
+def _prioritize_report_result(result: MergeResult, primary_field: str) -> MergeResult:
+    """Return shallow MergeResult copy placing primary_field first in numeric_fields."""
+    if not primary_field or not result.numeric_fields or result.numeric_fields[0] == primary_field:
+        return result
+    if primary_field not in result.numeric_fields:
+        return result
+    reordered = [primary_field, *[c for c in result.numeric_fields if c != primary_field]]
+    return dc_replace(result, numeric_fields=reordered)
 
 
 def _build_kpi_section(result: MergeResult) -> str:
@@ -341,11 +391,12 @@ def _build_inline_charts_section(
     result: MergeResult,
     cv_report: Optional[ValidationReport],
     theme_name: str,
+    primary_field: str = "",
 ) -> str:
     num_fields = _resolve_numeric_fields(result)
+    primary = _resolve_primary_report_field(result, primary_field)
     chart_specs: list[tuple[str, str, str]] = []
-    if num_fields:
-        primary = num_fields[0]
+    if primary:
         chart_specs.append(
             ("timeseries", primary, f"Gap-aware time series for {primary} (unclamped peaks & WHO 2021 reference)")
         )
@@ -353,7 +404,7 @@ def _build_inline_charts_section(
         chart_specs.append(
             (
                 "multi_pollutant",
-                "",
+                primary,
                 "Multi-pollutant normalized dynamics, pairwise Pearson r & WHO 24-h ref. comparison",
             )
         )
@@ -363,9 +414,9 @@ def _build_inline_charts_section(
     chart_specs.append(
         ("kinematics", "", "Reconstructed speed profile, 4 kinematic speed zones & multipath spike audit")
     )
-    if num_fields:
+    if primary:
         chart_specs.append(
-            ("regime_distribution", num_fields[0], f"Stratified KDE violin/IQR distribution for {num_fields[0]}")
+            ("regime_distribution", primary, f"Stratified KDE violin/IQR distribution for {primary}")
         )
     if cv_report is not None:
         chart_specs.append(
@@ -389,15 +440,20 @@ def _build_inline_charts_section(
             f"<figcaption>{_esc(caption)}</figcaption>"
             f"</figure>"
         )
+    ch_sub = f" — Primary Channel: {_esc(primary)}" if primary else ""
     return (
         '<section class="section">'
-        "<h2>2. Diagnostic Scientific Visualizations (Inline Vector SVG)</h2>"
+        f"<h2>2. Diagnostic Scientific Visualizations (Inline Vector SVG){ch_sub}</h2>"
         f'<div class="chart-grid">{"".join(figures)}</div>'
         "</section>"
     )
 
 
-def _build_pollutant_table_section(result: MergeResult) -> str:
+def _build_pollutant_table_section(
+    result: MergeResult,
+    primary_field: str = "",
+    highlight_primary: bool = False,
+) -> str:
     num_fields = _resolve_numeric_fields(result)
     if not num_fields:
         return (
@@ -407,9 +463,15 @@ def _build_pollutant_table_section(result: MergeResult) -> str:
             "</section>"
         )
 
+    primary = _resolve_primary_report_field(result, primary_field)
+    if primary and primary in num_fields:
+        ordered_fields = [primary, *[c for c in num_fields if c != primary]]
+    else:
+        ordered_fields = list(num_fields)
+
     total_rows = len(result.records)
     rows_html: list[str] = []
-    for col in num_fields:
+    for col in ordered_fields:
         vals = [v for r in result.records for v in [_extract_numeric_value(r, col)] if v is not None]
         valid_n = len(vals)
         miss_n = max(0, total_rows - valid_n)
@@ -443,9 +505,12 @@ def _build_pollutant_table_section(result: MergeResult) -> str:
             vmin = p25 = med = mean = std = p95 = vmax = "—"
             exc_cell = '<td class="num">—</td>'
 
+        is_active = bool(highlight_primary and col == primary and len(ordered_fields) > 1)
+        tr_open = '<tr class="active-channel-row">' if is_active else "<tr>"
+        pill = '<span class="active-ch-pill">Active</span>' if is_active else ""
         rows_html.append(
-            "<tr>"
-            f"<td><strong>{_esc(col)}</strong></td>"
+            f"{tr_open}"
+            f"<td><strong>{_esc(col)}</strong>{pill}</td>"
             f'<td class="num">{valid_n}</td>'
             f'<td class="num">{miss_n}</td>'
             f'<td class="num">{_esc(vmin)}</td>'
@@ -500,7 +565,7 @@ def _dict_table(title: str, col_label: str, counts: dict[str, int], total: int) 
     )
 
 
-def _build_stay_hub_schedule_html(result: MergeResult) -> str:
+def _build_stay_hub_schedule_html(result: MergeResult, primary_field: str = "") -> str:
     """Build pure-Python stationary Stay-Hub (STAY 1..N) microenvironment schedule table."""
     recs = _sorted_records(result)
     dwell_groups: dict[int, list[object]] = {}
@@ -511,8 +576,7 @@ def _build_stay_hub_schedule_html(result: MergeResult) -> str:
     if not dwell_groups:
         return ""
 
-    num_fields = _resolve_numeric_fields(result)
-    primary_col = num_fields[0] if num_fields else ""
+    primary_col = _resolve_primary_report_field(result, primary_field)
     ordered_hubs = sorted(
         dwell_groups.values(),
         key=lambda grp: float(grp[0].timestamp),  # type: ignore[attr-defined]
@@ -729,6 +793,7 @@ def generate_html_report(
     cv_report: Optional[ValidationReport] = None,
     theme: str = "Scientific",
     dataset_name: str = "",
+    target_field: str = "",
 ) -> Path:
     """Write a self-contained UTF-8 HTML5 diagnostic & provenance report and return Path."""
     if result is None:
@@ -737,15 +802,20 @@ def generate_html_report(
     out_path = Path(output_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    primary = _resolve_primary_report_field(result, target_field)
+    eff_result = _prioritize_report_result(result, primary)
+    explicit_field = bool(str(target_field or "").strip())
+
     logo_svg = _load_inline_masthead_logo()
-    utc_span = _format_utc_span(result)
+    utc_span = _format_utc_span(eff_result)
     epsg_badge = (
-        f"EPSG:{result.diagnostics.detected_projected_epsg}"
-        if result.diagnostics.detected_projected_epsg is not None
+        f"EPSG:{eff_result.diagnostics.detected_projected_epsg}"
+        if eff_result.diagnostics.detected_projected_epsg is not None
         else "WGS84 + Metric ENU"
     )
     ds_clean = str(dataset_name or "").strip()
     ds_badge = f'          <span class="badge">Dataset: {_esc(ds_clean)}</span>\n' if ds_clean else ""
+    ch_badge = f'          <span class="badge">Channel: {_esc(primary)}</span>\n' if primary else ""
 
     doc = (
         "<!DOCTYPE html>\n"
@@ -766,6 +836,7 @@ def generate_html_report(
         "&amp; Environmental Exposure Report (v1.2.0)</div>\n"
         '        <div class="meta">\n'
         f"{ds_badge}"
+        f"{ch_badge}"
         f'          <span class="badge">Theme: {_esc(theme_obj.name)}</span>\n'
         f'          <span class="badge">{_esc(epsg_badge)}</span>\n'
         '          <span class="badge">ORCID: 0009-0001-7334-3069</span>\n'
@@ -773,13 +844,13 @@ def generate_html_report(
         "        </div>\n"
         "      </div>\n"
         "    </header>\n"
-        f"    {_build_kpi_section(result)}\n"
-        f"    {_build_inline_charts_section(result, cv_report, theme_obj.name)}\n"
-        f"    {_build_pollutant_table_section(result)}\n"
-        f"    {_build_regimes_and_conformal_section(result)}\n"
-        f"    {_build_stay_hub_schedule_html(result)}\n"
+        f"    {_build_kpi_section(eff_result)}\n"
+        f"    {_build_inline_charts_section(eff_result, cv_report, theme_obj.name, primary_field=primary)}\n"
+        f"    {_build_pollutant_table_section(eff_result, primary_field=primary, highlight_primary=explicit_field)}\n"
+        f"    {_build_regimes_and_conformal_section(eff_result)}\n"
+        f"    {_build_stay_hub_schedule_html(eff_result, primary_field=primary)}\n"
         f"    {_build_cv_section(cv_report)}\n"
-        f"    {_build_provenance_section(result, theme_obj)}\n"
+        f"    {_build_provenance_section(eff_result, theme_obj)}\n"
         '    <footer class="report-footer">\n'
         "      Generated offline by BCH Wearable &amp; Mobile Sensor GPS/GNSS Scientific Refiner (EDI) "
         "(Behzad Chaharbakhsh &bull; ORCID: 0009-0001-7334-3069) &bull; Licensed under GPL-3.0-or-later\n"

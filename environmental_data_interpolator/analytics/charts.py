@@ -1481,11 +1481,13 @@ def _mpl_kinematics(
                 label=None if in_spikes else f"Clamped Spikes >{yhi:.0f} m/s (n={len(spikes)})",
             )
             max_st, max_sv = max(hi_spikes, key=lambda item: item[1])
-            ha_sp = "right" if (max_st - t0) > 0.65 * span_t else "left"
-            dx_sp = -0.012 * span_t if ha_sp == "right" else 0.012 * span_t
+            in_legend_zone = (max_st - t0) > 0.45 * span_t
+            ha_sp = "right" if in_legend_zone else "left"
+            dx_sp = -0.014 * span_t if in_legend_zone else 0.012 * span_t
+            y_sp = yhi * 0.78 if in_legend_zone else yhi * 0.90
             ax.text(
                 max_st + dx_sp,
-                yhi * 0.90,
+                y_sp,
                 f"Spike {max_sv:.1f} m/s (peeled)",
                 ha=ha_sp,
                 va="top",
@@ -3624,6 +3626,7 @@ class ChartEngine:
         cv_report: Optional[ValidationReport] = None,
         watermark_text: str = "",
         include_logo: bool = True,
+        target_field: str = "",
     ) -> int:
         """Export full chart suite as a ZIP archive in memory; ALWAYS returns int >= 0 (never None)."""
         if result is None:
@@ -3637,6 +3640,13 @@ class ChartEngine:
             with zipfile.ZipFile(out_zip, mode="w", compression=zipfile.ZIP_DEFLATED):
                 return 0
 
+        req_fld = str(target_field or "").strip()
+        if req_fld:
+            resolved_reg = _resolve_target_field(result, req_fld)
+            reg_field = resolved_reg if resolved_reg in numeric_fields else numeric_fields[0]
+        else:
+            reg_field = numeric_fields[0]
+
         jobs: list[tuple[str, str, str]] = []
         for idx, col in enumerate(numeric_fields, start=1):
             jobs.append((f"{idx:02d}_timeseries_{_slugify(col)}.png", "timeseries", col))
@@ -3645,9 +3655,9 @@ class ChartEngine:
         jobs.append((f"{base + 2:02d}_kinematics.png", "kinematics", ""))
         jobs.append(
             (
-                f"{base + 3:02d}_regime_distribution_{_slugify(numeric_fields[0])}.png",
+                f"{base + 3:02d}_regime_distribution_{_slugify(reg_field)}.png",
                 "regime_distribution",
-                numeric_fields[0],
+                reg_field,
             )
         )
         jobs.append((f"{base + 4:02d}_multi_pollutant.png", "multi_pollutant", ""))
@@ -3727,6 +3737,7 @@ def export_all_charts_zip(
     cv_report: Optional[ValidationReport] = None,
     watermark_text: str = "",
     include_logo: bool = True,
+    target_field: str = "",
 ) -> int:
     """Export all numeric timeseries and diagnostic charts into a ZIP archive; returns int >= 0."""
     return ChartEngine.export_all_charts_zip(
@@ -3736,4 +3747,5 @@ def export_all_charts_zip(
         cv_report=cv_report,
         watermark_text=watermark_text,
         include_logo=include_logo,
+        target_field=target_field,
     )
