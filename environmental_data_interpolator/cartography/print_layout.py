@@ -2228,8 +2228,9 @@ class PrintLayoutComposer:
                 # Keep Python reference bound to layout so C++ does not free it before export
                 setattr(layout, "_edi_osm_ctx_layer", osm_ctx_layer)
                 render_layers = [*render_layers, osm_ctx_layer]
-        if hasattr(map_item, "setMapFlags") and hasattr(QgsLayoutItemMap, "ShowPartialLabels"):
-            map_item.setMapFlags(map_item.mapFlags() & ~QgsLayoutItemMap.ShowPartialLabels)
+        map_flag_ns = getattr(QgsLayoutItemMap, "MapItemFlag", None)
+        if hasattr(map_item, "setMapFlags") and map_flag_ns is not None and hasattr(map_flag_ns, "ShowPartialLabels"):
+            map_item.setMapFlags(map_item.mapFlags() & ~QgsLayoutItemMap.MapItemFlag.ShowPartialLabels)
         map_item.setLayers(render_layers)
         map_item.setKeepLayerSet(True)
         map_item.setBackgroundEnabled(True)

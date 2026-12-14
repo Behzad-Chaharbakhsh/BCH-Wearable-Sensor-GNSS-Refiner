@@ -46,23 +46,13 @@ _ACTIVE_TASKS: set[QgsTask] = set()
 
 
 def _resolve_can_cancel_flag() -> object:
-    """Resolve QgsTask CanCancel flag safely across QGIS 3.28-3.36 (PyQt5) and 3.38+/4.x (PyQt6)."""
-    flag_ns = getattr(QgsTask, "Flag", None)
-    if flag_ns is not None and hasattr(flag_ns, "CanCancel"):
-        return getattr(flag_ns, "CanCancel")
-    return QgsTask.CanCancel
+    """Resolve QgsTask CanCancel flag across QGIS 3.28+ (Qt5) and QGIS 4.x (Qt6)."""
+    return QgsTask.Flag.CanCancel
 
 
 def _resolve_done_task_statuses() -> tuple[object, ...]:
-    """Resolve QgsTask Complete/Terminated status enums across PyQt5 and PyQt6."""
-    status_ns = getattr(QgsTask, "TaskStatus", None)
-    if (
-        status_ns is not None
-        and hasattr(status_ns, "Complete")
-        and hasattr(status_ns, "Terminated")
-    ):
-        return (getattr(status_ns, "Complete"), getattr(status_ns, "Terminated"))
-    return (QgsTask.Complete, QgsTask.Terminated)
+    """Resolve QgsTask Complete/Terminated status enums across QGIS 3.28+ (Qt5) and QGIS 4.x (Qt6)."""
+    return (QgsTask.TaskStatus.Complete, QgsTask.TaskStatus.Terminated)
 
 
 TASK_CAN_CANCEL = _resolve_can_cancel_flag()
