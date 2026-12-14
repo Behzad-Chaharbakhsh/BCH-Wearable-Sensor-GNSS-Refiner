@@ -760,6 +760,7 @@ class BatchExportTask(_BasePluginTask):
         cv_json_path: Optional[str | Path] = None,
         cv_report: Optional[ValidationReport] = None,
         chart_theme: str = "Scientific",
+        target_field: str = "",
         watermark_text: str = "",
         include_logo: bool = True,
         extra_worker_jobs: Sequence[tuple[str, Callable[[QgsFeedback], object]]] = (),
@@ -778,6 +779,7 @@ class BatchExportTask(_BasePluginTask):
         self.result = result
         self.cv_report = cv_report
         self.chart_theme = chart_theme
+        self.target_field = str(target_field or "").strip()
         self.watermark_text = watermark_text
         self.include_logo = bool(include_logo)
         self._extra_worker_jobs = list(extra_worker_jobs)
@@ -934,6 +936,7 @@ class BatchExportTask(_BasePluginTask):
                             cv_report=self.cv_report,
                             watermark_text=self.watermark_text,
                             include_logo=self.include_logo,
+                            target_field=self.target_field,
                         ),
                     )
                 )
@@ -951,6 +954,7 @@ class BatchExportTask(_BasePluginTask):
                             output_path=p,
                             cv_report=self.cv_report,
                             theme=self.chart_theme,
+                            target_field=self.target_field,
                         ),
                     )
                 )

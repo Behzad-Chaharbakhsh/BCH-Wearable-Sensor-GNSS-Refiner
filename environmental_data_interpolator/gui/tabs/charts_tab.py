@@ -172,7 +172,7 @@ class ChartsTab(QWidget):
             lambda _idx=0: self._on_chart_control_changed()
         )
         self.chart_field_combo.currentIndexChanged.connect(
-            lambda _idx=0: self._on_chart_control_changed()
+            lambda _idx=0: self._on_chart_field_changed()
         )
         self.chart_style_combo.currentIndexChanged.connect(
             lambda _idx=0: self._on_chart_control_changed()
@@ -182,16 +182,54 @@ class ChartsTab(QWidget):
     def _on_user_chart_field_selected(self, _idx: int = 0) -> None:
         self._user_selected_chart_field = True
 
+    def _on_chart_field_changed(self) -> None:
+        if not self.dock._restoring_settings:
+            self._user_selected_chart_field = True
+        self._on_chart_control_changed()
+
+    def selected_pollutant_field(self) -> str:
+        """Resolve user-selected numeric pollutant channel from ChartsTab (or LayersTab fallback)."""
+        cur = self.chart_field_combo.currentText().strip()
+        lp = getattr(self.dock, "layers_panel", None)
+        if not self._user_selected_chart_field and lp is not None:
+            sym_cur = lp.symbology_combo.currentText().strip()
+            if (
+                sym_cur
+                and getattr(lp, "_user_selected_symbology_field", False)
+                and self.chart_field_combo.findText(sym_cur) >= 0
+            ):
+                return sym_cur
+        return cur
+
+    def sync_pollutant_field(self, field_name: str) -> bool:
+        """Synchronize Pollutant combo when user chooses a numeric pollutant in LayersTab."""
+        cand = str(field_name or "").strip()
+        if not cand:
+            return False
+        idx = self.chart_field_combo.findText(cand)
+        if idx < 0:
+            low = cand.lower()
+            for i in range(self.chart_field_combo.count()):
+                if self.chart_field_combo.itemText(i).strip().lower() == low:
+                    idx = i
+                    break
+        if idx < 0:
+            return False
+        self._user_selected_chart_field = True
+        if self.chart_field_combo.currentIndex() != idx:
+            self.chart_field_combo.setCurrentIndex(idx)
+        return True
+
     def _sync_chart_kind_ui(self) -> None:
         kind = self.selected_chart_kind()
         uses_field = kind in _SINGLE_POLLUTANT_KINDS
         self.chart_field_combo.setEnabled(uses_field)
         self.chart_field_combo.setToolTip(
-            "Select which environmental pollutant to plot."
+            "Select which environmental pollutant to plot (also sets the primary channel in Export HTML5 Report)."
             if uses_field
             else (
-                "Disabled for this chart because it summarizes trajectory kinematics, "
-                "uncertainty, or all pollutants together."
+                "Disabled for this chart preview; active selection is still used as the primary channel "
+                "when exporting the HTML5 Scientific Report."
             )
         )
         win_t = resolve_panel_theme(self, use_base_role=False)
@@ -351,6 +389,7 @@ class ChartsTab(QWidget):
                 cv_report=self.dock.cv_report,
                 watermark_text=self.effective_watermark_text(),
                 include_logo=bool(self.chart_watermark_plume_check.isChecked()),
+                target_field=self.selected_pollutant_field(),
             )
         )
 
@@ -394,8 +433,10 @@ class ChartsTab(QWidget):
         if self.dock.merge_result is None:
             self.dock._notify_warning("Run Merge before exporting the HTML5 report.")
             return None
+        active_fld = self.selected_pollutant_field()
         if not explicit:
-            default_p = self.dock.suggested_export_path("scientific_report", "html")
+            rpt_tag = f"scientific_report_{active_fld}" if active_fld else "scientific_report"
+            default_p = self.dock.suggested_export_path(rpt_tag, "html")
             selected, _ = QFileDialog.getSaveFileName(
                 self, "Export Standalone HTML5 Scientific Report", default_p, "HTML files (*.html *.htm)"
             )
@@ -414,6 +455,7 @@ class ChartsTab(QWidget):
             cv_report=self.dock.cv_report,
             theme=self.chart_style_combo.currentText().strip() or "Scientific",
             dataset_name=self.dock.active_dataset_stem(),
+            target_field=active_fld,
         )
 
     def restore_settings(self, s: object, p: str) -> None:

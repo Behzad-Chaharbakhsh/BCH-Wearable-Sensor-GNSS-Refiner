@@ -3500,6 +3500,7 @@ class ExportPublicationOutputsAlgorithm(_EdiProcessingAlgorithmBase):
                 output_path=Path(out_html),
                 cv_report=cv_report,
                 theme=chart_theme,
+                target_field=target_field,
             )
 
         if fb.isCanceled():

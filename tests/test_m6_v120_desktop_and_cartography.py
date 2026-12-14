@@ -507,3 +507,59 @@ def test_v120_per_edge_sidewalk_surface_rail_active_opts_and_covered_corridors()
         assert int(u_feats[0]["confidence_score"]) == 92
     finally:
         p_cov.clear()
+
+
+def test_v120_html_report_respects_selected_pollutant_channel_across_tabs(tmp_path: Path) -> None:
+    """Verify HTML5 report places user-selected pollutant (e.g. PM10, VOC) at the top instead of NO2."""
+    qproj = QgsProject.instance()
+    qproj.clear()
+    dock = EnvDataInterpolatorDock(_StubIface())
+    try:
+        dock.merge_panel.routing_combo.setCurrentText("Disabled")
+        assert dock._load_sample_data() is True
+        dock.measure_records = dock.measure_records[:90]
+        dock.position_records = dock.position_records[:55]
+        res = dock.run_merge_sync()
+        assert res is not None
+        assert res.numeric_fields[0] == "NO2 (ppb)"
+        assert "pm 10 (ug/m3)" in res.numeric_fields
+        assert "VOC (ppb)" in res.numeric_fields
+
+        # 1. Switch Pollutant in ChartsTab to pm 10 (ug/m3) -> HTML5 report top must be pm 10 (ug/m3)
+        dock.charts_panel.chart_field_combo.setCurrentText("pm 10 (ug/m3)")
+        pm10_html_path = tmp_path / "report_pm10.html"
+        out_pm10 = dock.charts_panel.export_html_report(pm10_html_path)
+        assert out_pm10 == pm10_html_path and pm10_html_path.is_file()
+        pm10_doc = pm10_html_path.read_text(encoding="utf-8")
+        assert "Channel: pm 10 (ug/m3)" in pm10_doc
+        assert "Primary Channel: pm 10 (ug/m3)" in pm10_doc
+        assert "Gap-aware time series for pm 10 (ug/m3)" in pm10_doc
+        assert "Gap-aware time series for NO2 (ppb)" not in pm10_doc
+        assert "Stratified KDE violin/IQR distribution for pm 10 (ug/m3)" in pm10_doc
+        assert "Mean pm 10 (ug/m3)" in pm10_doc
+        # Verify pm 10 (ug/m3) row appears BEFORE NO2 (ppb) row in Section 3 statistics table
+        sec3 = pm10_doc.split("3. Per-Pollutant Unclamped Statistics")[1].split("</section>")[0]
+        assert sec3.index("pm 10 (ug/m3)") < sec3.index("NO2 (ppb)")
+        assert '<tr class="active-channel-row">' in sec3
+
+        # 2. Switch Target Attribute in LayersTab ('QGIS' tab) to VOC (ppb), apply symbology,
+        # switch ChartsTab preview to kinematics (disabling combo), and export HTML5 report -> VOC (ppb)!
+        bundle = dock.layers_panel.build_layers_bundle()
+        assert bundle is not None
+        dock.layers_panel.symbology_combo.setCurrentText("VOC (ppb)")
+        assert dock.layers_panel.apply_symbology() is True
+        dock.charts_panel.set_chart_kind("kinematics")
+        assert dock.charts_panel.chart_field_combo.isEnabled() is False
+        voc_html_path = tmp_path / "report_voc.html"
+        out_voc = dock.charts_panel.export_html_report(voc_html_path)
+        assert out_voc == voc_html_path and voc_html_path.is_file()
+        voc_doc = voc_html_path.read_text(encoding="utf-8")
+        assert "Channel: VOC (ppb)" in voc_doc
+        assert "Gap-aware time series for VOC (ppb)" in voc_doc
+        assert "Gap-aware time series for NO2 (ppb)" not in voc_doc
+        assert "Stratified KDE violin/IQR distribution for VOC (ppb)" in voc_doc
+        assert "Mean VOC (ppb)" in voc_doc
+    finally:
+        dock.cleanup()
+        dock.close()
+        qproj.clear()

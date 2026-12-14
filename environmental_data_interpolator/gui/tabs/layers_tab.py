@@ -316,6 +316,12 @@ class LayersTab(QWidget):
 
     def _on_user_symbology_selected(self, _idx: int = 0) -> None:
         self._user_selected_symbology_field = True
+        self._sync_pollutant_to_charts_tab(self.symbology_combo.currentText().strip())
+
+    def _sync_pollutant_to_charts_tab(self, field_name: str) -> None:
+        cp = getattr(self.dock, "charts_panel", None)
+        if cp is not None and field_name and field_name not in _CATEGORICAL_SYMBOLOGY_FIELDS:
+            cp.sync_pollutant_field(field_name)
 
     def changeEvent(self, event: Optional[QEvent]) -> None:  # noqa: N802
         """Re-render status card when QGIS UI palette changes."""
@@ -565,6 +571,8 @@ class LayersTab(QWidget):
             self.symbology_combo.currentText().strip()
             or _pick_preferred_pollutant_field(self.dock.merge_result.numeric_fields)
         )
+        if self._user_selected_symbology_field:
+            self._sync_pollutant_to_charts_tab(target_field)
 
         # Ensure a basemap is present when saving an embedded GeoPackage project or when auto-basemap is checked
         if self.dock.map_panel.auto_add_basemap_check.isChecked() or eff_gpkg is not None:
@@ -678,6 +686,7 @@ class LayersTab(QWidget):
             return False
 
         target_field = self.symbology_combo.currentText().strip() or "confidence_score"
+        self._sync_pollutant_to_charts_tab(target_field)
         ramp_name = self.color_ramp_combo.currentText().strip() or "Viridis"
         classification = self.classification_combo.currentText().strip() or "Quantile"
         classes = int(self.class_count_spin.value())
