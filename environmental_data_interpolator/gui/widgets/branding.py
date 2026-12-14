@@ -54,6 +54,8 @@ from ...cartography.compat import (
 OWNER_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh"
 PLUGIN_GITHUB_URL = "https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner"
 OFFICIAL_QGIS_PLUGIN_URL = "https://plugins.qgis.org/plugins/environmental_data_interpolator/"
+OFFICIAL_ZENODO_DOI = "10.5281/zenodo.25201600"
+OFFICIAL_ZENODO_DOI_URL = f"https://doi.org/{OFFICIAL_ZENODO_DOI}"
 AUTHOR_ORCID_ID = "0009-0001-7334-3069"
 AUTHOR_ORCID_URL = f"https://orcid.org/{AUTHOR_ORCID_ID}"
 PLUGIN_DISPLAY_NAME = "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"

@@ -857,6 +857,11 @@ class MergeTab(QWidget):
                 f"<div style='margin-top:5px; font-size:7.8pt; color:{t['h3']};'>"
                 "<b>Next:</b> Open <b>QGIS</b> tab &rarr; click "
                 "<b>Add Trajectory Layers to Map</b>.</div>"
+                f"<div style='margin-top:4px; padding-top:3px; border-top:1px solid {bdr}; "
+                f"font-size:7.3pt; color:{t['muted']};'>"
+                "<b>Academic Citation:</b> Chaharbakhsh, B. (2026) &middot; "
+                "<b>DOI:</b> <code>10.5281/zenodo.25201600</code> &middot; "
+                "<b>ORCID:</b> <code>0009-0001-7334-3069</code></div>"
             )
         elif cv_report is not None:
             blocks.append(self._build_cv_card_html(cv_report, t))

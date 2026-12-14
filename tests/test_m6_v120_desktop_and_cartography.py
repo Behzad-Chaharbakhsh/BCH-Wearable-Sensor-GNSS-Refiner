@@ -559,6 +559,27 @@ def test_v120_html_report_respects_selected_pollutant_channel_across_tabs(tmp_pa
         assert "Gap-aware time series for NO2 (ppb)" not in voc_doc
         assert "Stratified KDE violin/IQR distribution for VOC (ppb)" in voc_doc
         assert "Mean VOC (ppb)" in voc_doc
+        assert "10.5281/zenodo.25201600" in voc_doc
+
+        # 3. Official Zenodo DOI (10.5281/zenodo.25201600) embedded across UI panels, citations, charts & maps
+        from environmental_data_interpolator.analytics.charts import render_chart_svg_string
+        from environmental_data_interpolator.cartography.print_layout import GPL_FOOTER_SUFFIX
+
+        assert "10.5281/zenodo.25201600" in GPL_FOOTER_SUFFIX
+        assert "10.5281/zenodo.25201600" in dock.merge_panel.merge_summary_text.toPlainText()
+        assert "10.5281/zenodo.25201600" in dock.layers_panel.layers_log_text.toPlainText()
+        assert "10.5281/zenodo.25201600" in dock.info_panel.bio_label.text()
+        assert "10.5281/zenodo.25201600" in dock.info_panel.about_browser.toPlainText()
+        assert "10.5281/zenodo.25201600" in dock.info_panel.copy_bibtex_citation()
+        assert "10.5281/zenodo.25201600" in dock.info_panel.copy_apa_citation()
+        assert dock.info_panel.copy_doi_url() == "https://doi.org/10.5281/zenodo.25201600"
+        chart_svg = render_chart_svg_string(
+            res,
+            kind="kinematics",
+            watermark_text="Behzad Chaharbakhsh",
+            include_logo=True,
+        )
+        assert "10.5281/zenodo.25201600" in chart_svg
     finally:
         dock.cleanup()
         dock.close()
