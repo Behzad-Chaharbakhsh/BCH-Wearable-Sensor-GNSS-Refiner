@@ -2,16 +2,17 @@
 
 ### *Scientific Spatio-Temporal Trajectory Refinement, Global Sidewalk & Directional Lane Map-Matching, and Empirically Calibrated Uncertainty Quantification for Wearable & Mobile Sensors in QGIS*
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25201600.svg)](https://doi.org/10.5281/zenodo.25201600)
 [![CI](https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/actions/workflows/ci.yml/badge.svg)](https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner/actions/workflows/ci.yml)
 [![QGIS Official Plugin #7223](https://img.shields.io/badge/QGIS%20Plugin%20Repo-%237223%20Official-589632?logo=qgis&logoColor=white)](https://plugins.qgis.org/plugins/environmental_data_interpolator/)
-[![QGIS 3.28+](https://img.shields.io/badge/QGIS-3.28%2B%20%7C%20Qt5%20%26%20Qt6-589632?logo=qgis&logoColor=white)](https://qgis.org)
+[![QGIS 3.28+ & 4.x](https://img.shields.io/badge/QGIS-3.28%2B%20%26%204.x%20%7C%20Qt5%20%26%20Qt6-589632?logo=qgis&logoColor=white)](https://qgis.org)
 [![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/Release-v1.2.0-0A66C2.svg)](environmental_data_interpolator/metadata.txt)
 [![ORCID](https://img.shields.io/badge/ORCID-0009--0001--7334--3069-A6CE39?logo=orcid&logoColor=white)](https://orcid.org/0009-0001-7334-3069)
 [![Zero External Pip Dependencies](https://img.shields.io/badge/Dependencies-Stock%20PyQGIS%20Only-0f766e.svg)](#5-installation--quick-start)
 
 > **Author:** **Behzad Chaharbakhsh** — [ORCID `0009-0001-7334-3069`](https://orcid.org/0009-0001-7334-3069) · *M.Sc. Student in Territorial, Urban, Environmental and Landscape Planning, Politecnico di Torino* (`b.chaharbakhsh@studenti.polito.it` · [LinkedIn](https://www.linkedin.com/in/behzad-chaharbakhsh))  
-> **Official QGIS Plugin Page:** [`plugins.qgis.org/plugins/environmental_data_interpolator`](https://plugins.qgis.org/plugins/environmental_data_interpolator/) · **Full Mathematical Monograph:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Release ZIP:** [`dist/environmental_data_interpolator.zip`](dist/environmental_data_interpolator.zip)
+> **Official DOI (Zenodo):** [`10.5281/zenodo.25201600`](https://doi.org/10.5281/zenodo.25201600) · **Official QGIS Plugin Page:** [`plugins.qgis.org/plugins/environmental_data_interpolator`](https://plugins.qgis.org/plugins/environmental_data_interpolator/) · **Full Mathematical Monograph:** [`docs/METHODOLOGY.md`](docs/METHODOLOGY.md) · **Release ZIP:** [`dist/environmental_data_interpolator.zip`](dist/environmental_data_interpolator.zip)
 
 ---
 
@@ -230,12 +231,14 @@ If this software or methodology contributes to an academic publication, thesis, 
 
 ```bibtex
 @software{chaharbakhsh_2026_bch_gnss_refiner,
-  author  = {Chaharbakhsh, Behzad},
-  title   = {{BCH Wearable \& Mobile Sensor GPS/GNSS Scientific Refiner (EDI)}},
-  version = {1.2.0},
-  year    = {2026},
-  url     = {https://plugins.qgis.org/plugins/environmental_data_interpolator/},
-  note    = {Official QGIS Plugin \#7223; ORCID: 0009-0001-7334-3069; https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}
+  author    = {Chaharbakhsh, Behzad},
+  title     = {{BCH Wearable \& Mobile Sensor GPS/GNSS Scientific Refiner (EDI)}},
+  version   = {1.2.0},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.25201600},
+  url       = {https://doi.org/10.5281/zenodo.25201600},
+  note      = {Official QGIS Plugin \#7223; ORCID: 0009-0001-7334-3069; https://github.com/Behzad-Chaharbakhsh/BCH-Wearable-Sensor-GNSS-Refiner}
 }
 ```
 
