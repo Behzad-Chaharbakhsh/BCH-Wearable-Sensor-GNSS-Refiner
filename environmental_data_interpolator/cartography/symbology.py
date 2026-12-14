@@ -119,6 +119,7 @@ HUMAN_CATEGORY_TAXONOMY: dict[str, tuple[str, str]] = {
     "hmm_osrm_network": ("Street-Network Routed (OSM)", "#D55E00"),
     "online_osrm_network": ("Street-Network Routed (OSM)", "#D55E00"),
     "auto_osm_network": ("Street-Network Routed (Auto OSM)", "#D55E00"),
+    "hmm_rail_surface": ("Surface Rail / Tram Corridor (HMM)", "#0284C7"),
     "hmm_rail_underground": ("Underground Metro / Rail Tunnel", "#7C3AED"),
     "turn_damped_pchip": ("Turn-Damped PCHIP Trajectory", "#CC79A7"),
     "transit_interpolated": ("Reconstructed Street Transit", "#CC79A7"),

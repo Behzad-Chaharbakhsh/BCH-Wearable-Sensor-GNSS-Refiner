@@ -364,3 +364,146 @@ def test_v120_issues_10_11_12_13_14_15_svg_clip_zip_sparklines_kinematics_and_ht
                 assert 'id="edi_map_frame_clip"' in m_svg
     finally:
         proj.clear()
+
+
+def test_v120_per_edge_sidewalk_surface_rail_active_opts_and_covered_corridors() -> None:
+    from dataclasses import replace as dc_replace
+    import numpy as np
+    import pytest
+    from environmental_data_interpolator.core import MeasureRecord, PositionRecord
+    from environmental_data_interpolator.core.geodesy import MetricProjector
+    from environmental_data_interpolator.core.osm_fetcher import build_road_layer_from_ways
+    from environmental_data_interpolator.core.routing import LocalNetworkMatcher, TransitRunInput
+
+    proj_m = MetricProjector(45.0703, 7.6869)  # Turin (RHT)
+
+    def _wgs(pts_en: list[tuple[float, float]]) -> list[list[float]]:
+        out = []
+        for e_m, n_m in pts_en:
+            la, lo = proj_m.to_wgs84(e_m, n_m)
+            out.append([lo, la])
+        return out
+
+    # 1 & 2: Two opposite-digitized sidewalk=right ways + an isolated above-ground tram track (X=500m)
+    ways = [
+        {
+            "osm_id": "301",
+            "highway": "residential",
+            "oneway": "no",
+            "sidewalk": "right",
+            "name": "South Segment S->N",
+            "coords": _wgs([(0.0, 0.0), (0.0, 100.0)]),
+        },
+        {
+            "osm_id": "302",
+            "highway": "residential",
+            "oneway": "no",
+            "sidewalk": "right",
+            "name": "North Segment N->S",
+            "coords": _wgs([(0.0, 200.0), (0.0, 100.0)]),
+        },
+        {
+            "osm_id": "701",
+            "highway": "",
+            "railway": "tram",
+            "tunnel": "no",
+            "name": "Surface Tram Line 4",
+            "coords": _wgs([(500.0, 0.0), (500.0, 360.0)]),
+        },
+    ]
+    net_lyr = build_road_layer_from_ways(ways)
+    assert net_lyr is not None
+    matcher = LocalNetworkMatcher(net_lyr, proj_m, max_snap_distance_m=60.0)
+    assert matcher.is_ready
+
+    # 1. Per-edge sidewalk offset preservation: southern half on +3.60m, northern half on -3.60m (never 0.0m!)
+    walk_pts = [
+        PositionRecord(1, 1000.0, "2026-03-01 10:00:00", *proj_m.to_wgs84(0.5, 10.0), 6.0),
+        PositionRecord(2, 1140.0, "2026-03-01 10:02:20", *proj_m.to_wgs84(0.5, 190.0), 6.0),
+    ]
+    walk_run = TransitRunInput(1, walk_pts, np.asarray([(0.5, 10.0), (0.5, 190.0)], dtype=np.float64), "walking")
+    matched_walk = matcher.match_runs([walk_run])[1][0]
+    assert matched_walk is not None
+    assert matched_walk.evaluate(1030.0).east_m == pytest.approx(3.60, abs=0.30)
+    assert matched_walk.evaluate(1110.0).east_m == pytest.approx(-3.60, abs=0.30)
+
+    # 2. Slow surface tram (~5.8 m/s < 8.5 m/s) gets hmm_rail_surface and survives MergeEngine rail rescue!
+    tram_pos = [
+        PositionRecord(1, 2000.0, "2026-03-01 11:00:00", *proj_m.to_wgs84(502.0, 10.0), 8.0),
+        PositionRecord(2, 2058.0, "2026-03-01 11:00:58", *proj_m.to_wgs84(502.0, 350.0), 8.0),
+    ]
+    tram_meas = [
+        MeasureRecord(1, 2029.0, "2026-03-01 11:00:29", {"PM2.5": "14"}, {"PM2.5": 14.0}),
+    ]
+    res_tram = MergeEngine.merge(
+        tram_meas,
+        tram_pos,
+        ["PM2.5"],
+        options=EngineOptions(prefer_network=True, auto_fetch_osm_streets=False),
+        road_layer=net_lyr,
+    )
+    assert res_tram.records[0].location_method == "hmm_rail_surface"
+    assert res_tram.records[0].refinement_status == "Surface_Rail_Corridor_Locked"
+
+    # 3. Captured active_opts labels are immune to mid-run combo dropdown mutations
+    qproj = QgsProject.instance()
+    qproj.clear()
+    dock = EnvDataInterpolatorDock(_StubIface())
+    try:
+        dock.merge_panel.interpolation_method_combo.setCurrentText("Metric Linear Baseline")
+        dock.merge_panel.routing_combo.setCurrentText("Online OSRM Service")
+        captured_opts = EngineOptions(
+            interpolation_method="kalman_rts",
+            prefer_network=False,
+            auto_fetch_osm_streets=False,
+        )
+        dock._apply_merge_result(res_tram, active_opts=captured_opts)
+        assert dock.last_merge_method_label == "Adaptive Kalman-RTS Smoother"
+        assert dock.last_merge_routing_label == "Disabled"
+    finally:
+        dock.cleanup()
+        dock.close()
+        qproj.clear()
+
+    # 4. Extended-tier polygon (R95 > 35m) enclosed by 9 core-tier ellipses (R95 <= 35m) is discarded
+    core_recs = []
+    for idx_c, (dx, dy) in enumerate(
+        [(x, y) for x in (-14.0, 0.0, 14.0) for y in (-14.0, 0.0, 14.0)],
+        start=1,
+    ):
+        cla, clo = proj_m.to_wgs84(dx, dy)
+        core_recs.append(
+            dc_replace(
+                res_tram.records[0],
+                source_row=idx_c,
+                timestamp=2020.0 + idx_c,
+                latitude=cla,
+                longitude=clo,
+                confidence_score=92,
+                sigma_along_m=12.0,
+                sigma_cross_m=12.0,
+                uncertainty_radius_95_m=30.0,
+            )
+        )
+    c_lat, c_lon = proj_m.to_wgs84(0.0, 0.0)
+    rec_ext_covered = dc_replace(
+        res_tram.records[0],
+        source_row=20,
+        timestamp=2050.0,
+        latitude=c_lat,
+        longitude=c_lon,
+        confidence_score=55,
+        sigma_along_m=16.0,
+        sigma_cross_m=8.0,
+        uncertainty_radius_95_m=48.0,
+    )
+    res_cov = dc_replace(res_tram, records=core_recs + [rec_ext_covered], segments=[])
+    p_cov = QgsProject()
+    try:
+        b_cov = build_trajectory_layers(res_cov, p_cov, surface_mode="none")
+        assert b_cov.uncertainty_layer is not None
+        u_feats = list(b_cov.uncertainty_layer.getFeatures())
+        assert len(u_feats) == 1
+        assert int(u_feats[0]["confidence_score"]) == 92
+    finally:
+        p_cov.clear()

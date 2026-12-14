@@ -458,6 +458,23 @@ class MergeTab(QWidget):
             auto_fetch_osm_streets=bool(auto_osm),
         )
 
+    def describe_options_labels(self, opts: EngineOptions) -> tuple[str, str]:
+        """Derive human-readable (method_label, routing_label) from captured EngineOptions."""
+        method_code = str(getattr(opts, "interpolation_method", "auto_hybrid") or "auto_hybrid").strip()
+        method_label = next(
+            (lbl for lbl, code in INTERPOLATION_METHOD_ITEMS if code == method_code),
+            method_code,
+        )
+        if bool(getattr(opts, "auto_fetch_osm_streets", False)):
+            routing_label = "Auto OpenStreetMap Streets (Recommended)"
+        elif bool(getattr(opts, "osrm_base_url", "").strip()) or method_code == "online_osrm_network":
+            routing_label = "Online OSRM Service"
+        elif bool(getattr(opts, "prefer_network", False)):
+            routing_label = "Local QGIS Road Layer"
+        else:
+            routing_label = "Disabled"
+        return method_label, routing_label
+
     def refresh_theme_styles(self) -> None:
         """Apply high-contrast theme colors to MergeTab helper labels and summary card."""
         win_t = resolve_panel_theme(self, use_base_role=False)

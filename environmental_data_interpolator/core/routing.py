@@ -293,12 +293,75 @@ def _offset_metric_polyline(
     dists: Sequence[float],
     durs: Sequence[float],
     offset_m: float,
+    edge_offsets: Optional[Sequence[float]] = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Shift a metric polyline laterally via GEOS mitered offsetCurve while preserving speed timing."""
     base_v = np.asarray(pts_xy, dtype=np.float64)
     base_dists = np.asarray(dists, dtype=np.float64)
     base_durs = np.asarray(durs, dtype=np.float64)
-    if len(base_v) < 2 or abs(offset_m) < 0.05 or float(np.sum(base_dists)) < 0.5:
+    if len(base_v) < 2 or float(np.sum(base_dists)) < 0.5:
+        return base_v, base_dists, base_durs
+
+    if edge_offsets is not None and len(edge_offsets) == len(base_dists) and len(base_dists) >= 2:
+        active_offs = [float(edge_offsets[i]) for i in range(len(base_dists)) if base_dists[i] > 0.05]
+        if len(active_offs) >= 2:
+            min_o, max_o = min(active_offs), max(active_offs)
+            if (min_o * max_o < -0.01) or ((max_o - min_o) > 1.25):
+                runs: list[tuple[int, int]] = []
+                r_start = 0
+                anchor_o = float(edge_offsets[0])
+                for idx_e in range(1, len(base_dists)):
+                    cur_o = float(edge_offsets[idx_e])
+                    if base_dists[idx_e] > 0.05 and (
+                        (anchor_o * cur_o < -0.01) or (abs(cur_o - anchor_o) > 1.25)
+                    ):
+                        runs.append((r_start, idx_e))
+                        r_start = idx_e
+                        anchor_o = cur_o
+                runs.append((r_start, len(base_dists)))
+                if len(runs) >= 2:
+                    out_v_list: list[np.ndarray] = []
+                    out_d_list: list[float] = []
+                    out_t_list: list[float] = []
+                    for i0, i1 in runs:
+                        sub_d = base_dists[i0:i1]
+                        sub_w = float(np.sum(sub_d))
+                        run_off = (
+                            float(np.dot(sub_d, np.asarray(edge_offsets[i0:i1], dtype=np.float64)) / sub_w)
+                            if sub_w > 0.05
+                            else float(edge_offsets[i0])
+                        )
+                        i1_end = i1 + 1
+                        sv, sd, st = _offset_metric_polyline(
+                            pts_xy[i0:i1_end],
+                            dists[i0:i1],
+                            durs[i0:i1],
+                            run_off,
+                            edge_offsets=None,
+                        )
+                        if not out_v_list:
+                            out_v_list.append(sv)
+                            out_d_list.extend(float(x) for x in sd)
+                            out_t_list.extend(float(x) for x in st)
+                        else:
+                            prev_end = out_v_list[-1][-1]
+                            gap = float(np.hypot(*(sv[0] - prev_end)))
+                            if gap >= 0.02:
+                                loc_spd = max(1.2, sub_w / max(1e-3, float(np.sum(base_durs[i0:i1]))))
+                                out_d_list.append(gap)
+                                out_t_list.append(max(1e-4, gap / loc_spd))
+                                out_v_list.append(sv)
+                            else:
+                                out_v_list.append(sv[1:])
+                            out_d_list.extend(float(x) for x in sd)
+                            out_t_list.extend(float(x) for x in st)
+                    return (
+                        np.vstack(out_v_list),
+                        np.asarray(out_d_list, dtype=np.float64),
+                        np.asarray(out_t_list, dtype=np.float64),
+                    )
+
+    if abs(offset_m) < 0.05:
         return base_v, base_dists, base_durs
 
     clean_pts: list[QgsPointXY] = [QgsPointXY(float(base_v[0, 0]), float(base_v[0, 1]))]
@@ -1800,8 +1863,8 @@ class LocalNetworkMatcher:
             meta0 = self._edges.get(cand_start.fid)
             loc_m0 = "hmm_local_network"
             if meta0 is not None:
-                if meta0.railway in _VALID_RAILWAY_TYPES and meta0.is_tunnel:
-                    loc_m0 = "hmm_rail_underground"
+                if meta0.railway in _VALID_RAILWAY_TYPES:
+                    loc_m0 = "hmm_rail_underground" if meta0.is_tunnel else "hmm_rail_surface"
                 elif meta0.highway or meta0.railway:
                     az0 = cand_start.allowed_azimuths[0] if cand_start.allowed_azimuths else 0.0
                     az_w0 = (
@@ -1871,6 +1934,7 @@ class LocalNetworkMatcher:
         pts_xy: list[tuple[float, float]] = []
         dists: list[float] = []
         durs: list[float] = []
+        edge_offsets: list[Optional[float]] = []
         weighted_offset_sum = 0.0
         total_weight_len = 0.0
         rail_len = 0.0
@@ -1888,6 +1952,7 @@ class LocalNetworkMatcher:
             seg_len = max(0.0, float(e_obj.cost(0)))
             dists.append(seg_len)
             durs.append(max(0.0, float(e_obj.cost(1))))
+            off_cur: Optional[float] = None
 
             if seg_len > 0.05:
                 meta_e, is_fwd_e = self._lookup_edge_meta_and_forward(p_prev, p_curr, eligible_fids)
@@ -1903,26 +1968,35 @@ class LocalNetworkMatcher:
                         is_forward_on_way=is_fwd_e,
                         traffic_hand=self._traffic_hand,
                     )
+                    off_cur = off_e
                     weighted_offset_sum += off_e * seg_len
                     total_weight_len += seg_len
                     if meta_e.railway in _VALID_RAILWAY_TYPES:
                         rail_len += seg_len
                         if meta_e.is_tunnel:
                             tunnel_rail_len += seg_len
+            edge_offsets.append(off_cur)
 
         leg_offset_m = (weighted_offset_sum / total_weight_len) if total_weight_len > 0.1 else 0.0
+        resolved_edge_offsets = [
+            (leg_offset_m if v is None else float(v)) for v in edge_offsets
+        ]
         is_rail_leg = total_weight_len > 0.1 and rail_len >= 0.5 * total_weight_len
-        loc_method = (
-            "hmm_rail_underground"
-            if (is_rail_leg and tunnel_rail_len >= 0.35 * max(0.1, rail_len))
-            else "hmm_local_network"
-        )
+        if is_rail_leg:
+            loc_method = (
+                "hmm_rail_underground"
+                if tunnel_rail_len >= 0.35 * max(0.1, rail_len)
+                else "hmm_rail_surface"
+            )
+        else:
+            loc_method = "hmm_local_network"
 
         metric_v, out_dists, out_durs = _offset_metric_polyline(
             pts_xy=pts_xy,
             dists=dists,
             durs=durs,
             offset_m=0.0 if is_rail_leg else leg_offset_m,
+            edge_offsets=None if is_rail_leg else resolved_edge_offsets,
         )
         lats, lons = self.projector.to_wgs84_many(metric_v)
         wgs_v = [LonLat(lon=float(lons[i]), lat=float(lats[i])) for i in range(len(metric_v))]
