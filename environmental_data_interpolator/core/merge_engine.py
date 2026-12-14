@@ -664,7 +664,10 @@ class MergeEngine:
                                     "hmm_rail_surface",
                                 }:
                                     continue
-                                if k_abs not in network_routes or r_cand.location_method == "hmm_rail_underground":
+                                if k_abs not in network_routes or r_cand.location_method in {
+                                    "hmm_rail_underground",
+                                    "hmm_rail_surface",
+                                }:
                                     network_routes[k_abs] = r_cand
                     _sub_notify(
                         f"Matched {len(network_routes)}/{max(1, len(transit_interval_modes))} "

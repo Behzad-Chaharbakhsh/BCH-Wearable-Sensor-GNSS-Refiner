@@ -622,8 +622,9 @@ def _build_uncertainty_layer(result: MergeResult) -> QgsVectorLayer:
                 and work_g.intersects(core_combined)
             ):
                 diff_g = work_g.difference(core_combined)
-                if diff_g is not None and not diff_g.isNull() and not diff_g.isEmpty():
-                    work_g = diff_g if diff_g.isGeosValid() else diff_g.makeValid()
+                if diff_g is None or diff_g.isNull() or diff_g.isEmpty():
+                    continue
+                work_g = diff_g if diff_g.isGeosValid() else diff_g.makeValid()
             if work_g is None or work_g.isNull() or work_g.isEmpty():
                 continue
             polys = work_g.asMultiPolygon() if work_g.isMultipart() else [work_g.asPolygon()]

@@ -262,8 +262,7 @@ class EnvDataInterpolatorDock(QDockWidget):
         self.merge_run_count += 1
         self.last_merge_time_str = datetime.now().strftime("%H:%M:%S")
         mp = self.merge_panel
-        self.last_merge_method_label = mp.interpolation_method_combo.currentText().strip()
-        self.last_merge_routing_label = mp.routing_combo.currentText().strip()
+        self.last_merge_method_label, self.last_merge_routing_label = mp.describe_options_labels(opts)
         epsg = result.diagnostics.detected_projected_epsg
         if epsg is not None and QgsCoordinateReferenceSystem.fromEpsgId(int(epsg)).isValid():
             self.detected_crs = QgsCoordinateReferenceSystem.fromEpsgId(int(epsg))
