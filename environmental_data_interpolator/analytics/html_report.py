@@ -235,19 +235,11 @@ def _build_embedded_css(theme_obj: ChartTheme) -> str:
       gap: 18px;
     }}
     .exceed {{ color: var(--warn); font-weight: 700; }}
-    .active-ch-pill {{
-      display: inline-block;
-      margin-left: 7px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      font-size: 0.72rem;
-      font-weight: 700;
-      background: var(--primary);
-      color: #ffffff;
-      vertical-align: middle;
-    }}
     tr.active-channel-row td {{
       background: var(--plot);
+    }}
+    tr.active-channel-row td:first-child {{
+      border-left: 3px solid var(--primary);
     }}
     pre.cite-box {{
       margin: 6px 0 0 0;
@@ -507,10 +499,9 @@ def _build_pollutant_table_section(
 
         is_active = bool(highlight_primary and col == primary and len(ordered_fields) > 1)
         tr_open = '<tr class="active-channel-row">' if is_active else "<tr>"
-        pill = '<span class="active-ch-pill">Active</span>' if is_active else ""
         rows_html.append(
             f"{tr_open}"
-            f"<td><strong>{_esc(col)}</strong>{pill}</td>"
+            f"<td><strong>{_esc(col)}</strong></td>"
             f'<td class="num">{valid_n}</td>'
             f'<td class="num">{miss_n}</td>'
             f'<td class="num">{_esc(vmin)}</td>'

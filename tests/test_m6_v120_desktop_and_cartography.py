@@ -540,7 +540,7 @@ def test_v120_html_report_respects_selected_pollutant_channel_across_tabs(tmp_pa
         # Verify pm 10 (ug/m3) row appears BEFORE NO2 (ppb) row in Section 3 statistics table
         sec3 = pm10_doc.split("3. Per-Pollutant Unclamped Statistics")[1].split("</section>")[0]
         assert sec3.index("pm 10 (ug/m3)") < sec3.index("NO2 (ppb)")
-        assert '<span class="active-ch-pill">Active</span>' in sec3
+        assert '<tr class="active-channel-row">' in sec3
 
         # 2. Switch Target Attribute in LayersTab ('QGIS' tab) to VOC (ppb), apply symbology,
         # switch ChartsTab preview to kinematics (disabling combo), and export HTML5 report -> VOC (ppb)!
