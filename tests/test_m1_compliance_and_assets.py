@@ -247,7 +247,7 @@ def test_metadata_assets_licensing_permissions_and_untouched_legacy_baseline() -
     sec = cp["general"]
     assert sec["name"] == "BCH Wearable & Mobile Sensor GPS/GNSS Scientific Refiner (EDI)"
     assert sec["qgisMinimumVersion"] == "3.28"
-    assert sec["qgisMaximumVersion"] == "3.99"
+    assert sec["qgisMaximumVersion"] == "4.99"
     assert sec["version"] == "1.2.0"
     assert sec["experimental"] == "False"
     assert sec["deprecated"] == "False"
@@ -297,3 +297,42 @@ def test_metadata_assets_licensing_permissions_and_untouched_legacy_baseline() -
 
     # 6. Root metadata files present
     assert (WORKSPACE_ROOT / 'CITATION.cff').is_file()
+
+
+def test_pyqgis4_qt6_scoped_enum_compliance() -> None:
+    """Ensure all PyQGIS and Qt enums in plugin sources are fully scoped for QGIS 4 / Qt6."""
+    import ast
+    import qgis.core
+    import qgis.gui
+    from qgis.PyQt import QtCore, QtGui, QtSvg, QtWidgets, QtXml
+
+    ns_objs: dict[str, object] = {}
+    for mod in (qgis.core, qgis.gui, QtCore, QtGui, QtWidgets, QtSvg, QtXml):
+        for name in dir(mod):
+            if name.startswith("Q") and name != "QVariant":
+                ns_objs[name] = getattr(mod, name)
+
+    unscoped: list[str] = []
+    for py in sorted(PKG_ROOT.rglob("*.py")):
+        source = py.read_text(encoding="utf-8")
+        assert "import PyQt5" not in source and "from PyQt5" not in source
+        tree = ast.parse(source, filename=str(py))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                cls_name = node.value.id
+                attr_name = node.attr
+                if cls_name == "QgsPalLayerSettings" and attr_name in {"AroundPoint", "Cartographic"}:
+                    unscoped.append(f"{py.name}:{node.lineno} {cls_name}.{attr_name}")
+                    continue
+                cls_obj = ns_objs.get(cls_name)
+                if cls_obj is None or not hasattr(cls_obj, attr_name):
+                    continue
+                val = getattr(cls_obj, attr_name)
+                t = type(val)
+                if not isinstance(val, type) and getattr(t, "__module__", "").startswith(("qgis.", "PyQt5.")):
+                    t_name = t.__name__
+                    if hasattr(cls_obj, t_name) and isinstance(getattr(cls_obj, t_name), type):
+                        unscoped.append(
+                            f"{py.name}:{node.lineno} {cls_name}.{attr_name} -> {cls_name}.{t_name}.{attr_name}"
+                        )
+    assert unscoped == [], f"Unscoped PyQGIS/Qt6 enums found: {unscoped}"

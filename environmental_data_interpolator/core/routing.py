@@ -1057,7 +1057,7 @@ class LocalNetworkMatcher:
         self._edges = edges
         self._spatial_index = QgsSpatialIndex(
             mem_layer.getFeatures(),
-            flags=QgsSpatialIndex.FlagStoreFeatureGeometries,
+            flags=QgsSpatialIndex.Flag.FlagStoreFeatureGeometries,
         )
         self.is_ready = True
 

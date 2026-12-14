@@ -676,7 +676,7 @@ def _select_classification_method(
             return QgsClassificationQuantile()
         log_method = QgsClassificationLogarithmic()
         log_method.setParameterValues(
-            {"ZERO_NEG_VALUES_HANDLE": QgsClassificationLogarithmic.PrependBreak}
+            {"ZERO_NEG_VALUES_HANDLE": QgsClassificationLogarithmic.NegativeValueHandling.PrependBreak}
         )
         return log_method
 
@@ -1422,10 +1422,8 @@ def _apply_stationary_hub_order_and_labels(
         pal.placement = placement_ns.Cartographic
     elif placement_ns is not None and hasattr(placement_ns, "AroundPoint"):
         pal.placement = placement_ns.AroundPoint
-    elif hasattr(QgsPalLayerSettings, "Cartographic"):
-        pal.placement = QgsPalLayerSettings.Cartographic  # type: ignore[attr-defined]
     else:
-        pal.placement = QgsPalLayerSettings.AroundPoint  # type: ignore[attr-defined]
+        pal.placement = QgsPalLayerSettings.Placement.AroundPoint
 
     pal.dist = 3.5
     pal.distUnits = QgsUnitTypes.RenderUnit.RenderMillimeters
